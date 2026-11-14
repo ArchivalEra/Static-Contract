@@ -88,3 +88,10 @@ __pycache__/
 /site/catalogue.live.json
 # wrangler 本地缓存（deploy 时产生，含账号信息，绝不入库）
 /worker/.wrangler/
+
+# ===== 本仓的 kimi-code 会话钩子壳（2026-11-08 收编：唯一产地在仓里，
+# 宿主 ~/.kimi-code/config.toml 只引用；CI 跑它的自证与 bash -n 语法闸）=====
+!/.kimi-code/
+!/.kimi-code/*.json
+!/.kimi-code/hooks/
+!/.kimi-code/hooks/*.sh

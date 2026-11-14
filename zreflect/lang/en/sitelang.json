@@ -19,7 +19,7 @@
  "sitelang.h6_external_tag": "(external channel; does not block publishing)",
  "sitelang.h6_files_json": "H6 %(name)s: files.json lists %(count)d files",
  "sitelang.h6_missing_base": "H6 channel %(name)s has no base",
- "sitelang.h6_no_fallback": "H6 %(name)s: cannot fetch the fallback page (%(code)s) — dead links are undecidable",
+ "sitelang.h6_no_fallback": "H6 %(name)s: cannot fetch the fallback page (%(status)s) — dead links are undecidable",
  "sitelang.h6_no_files_json": "H6 gate: no files.json list, falling back to HTML links (narrower coverage)",
  "sitelang.h6_not_online": "H6 gate: not probed online (needs --online) — skipped is not passing",
  "sitelang.h6_skip_no_files_json": "⚠ H6 %(name)s has no files.json list — skipped (not checked is not passing)",

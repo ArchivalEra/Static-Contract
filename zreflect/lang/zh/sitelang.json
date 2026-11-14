@@ -19,7 +19,7 @@
  "sitelang.h6_external_tag": "（外通道，不阻塞发布）",
  "sitelang.h6_files_json": "H6 %(name)s: files.json 列出 %(count)d 个文件",
  "sitelang.h6_missing_base": "H6 通道 %(name)s 缺 base",
- "sitelang.h6_no_fallback": "H6 %(name)s 兜底页取不到（%(code)s）—— 无法判定死链",
+ "sitelang.h6_no_fallback": "H6 %(name)s 兜底页取不到（%(status)s）—— 无法判定死链",
  "sitelang.h6_no_files_json": "H6：无 files.json 清单，回落到 HTML 链接（覆盖面变窄，不含未引用产物）",
  "sitelang.h6_not_online": "H6：未在线探测（需 --online）—— 跳过不是通过",
  "sitelang.h6_skip_no_files_json": "⚠ H6 %(name)s 无 files.json 清单 —— 跳过（未查不是通过）",

@@ -19,7 +19,7 @@
  "sitelang.h6_external_tag": "(externer Kanal; blockiert die Veröffentlichung nicht)",
  "sitelang.h6_files_json": "H6 %(name)s: files.json listet %(count)d Dateien",
  "sitelang.h6_missing_base": "H6 Kanal %(name)s ohne base",
- "sitelang.h6_no_fallback": "H6 %(name)s: Fallback-Seite nicht abrufbar (%(code)s) — tote Links nicht entscheidbar",
+ "sitelang.h6_no_fallback": "H6 %(name)s: Fallback-Seite nicht abrufbar (%(status)s) — tote Links nicht entscheidbar",
  "sitelang.h6_no_files_json": "H6 gate: keine files.json-Liste, Rückfall auf HTML-Links (schmälere Abdeckung)",
  "sitelang.h6_not_online": "H6 gate: nicht online geprüft (--online nötig) — übersprungen ist nicht bestanden",
  "sitelang.h6_skip_no_files_json": "⚠ H6 %(name)s ohne files.json-Liste — übersprungen (ungeprüft ist nicht bestanden)",

@@ -41,26 +41,25 @@ jobs:
           python3 zreflect/facts.py --check "${REFLECT_DOC:-STATE.md}"
           # 执行面唯一产地（C1）：跑 runs_at="commit" 的闸门，聚合 ran/off/failed
           # （off 不是通过 —— 输出里单列）。别再 glob check_*.py。
-          # REFLECT_REPLAY=off 与 reflect-hooks/Einfacht.env 同源同因（issue #28）：
-          # principle.falsifiable 的 cmd 含 env_hint 档位自证，在「载体已接线」
-          # 的仓里结构性必红；等上游修自证后移除。PRINCIPLES.md 是新版的
+          # 台账逐字复跑（check_facts_replay）随名录一起跑 —— 原 REFLECT_REPLAY=off
+          # 过滤（issue #28）随上游 b580052 的 env 语境自证修复移除。
+          # PRINCIPLES.md 是新版的
           # 原则纪律表（接受 = 文件存在），--check 会一并校验它。
-          export REFLECT_REPLAY=off
           python3 zreflect/registry.py --run commit
       - name: 平台模块自证（gate / runner / knobs / registry / guard / ledger / render / facts）
         run: |
-          # facts.py 的两条 bootstrap 自证（fresh/real_repo_shaped）在 vendored
-          # 形态下结构性必红：gate.tool_repo() 解析到宿主根，夹具拷进的是使用方
-          # 接线目录（含自有闸门 measure_static_contract.py），而夹具仓没有宿主
-          # 输入 ⇒ measure 掉条 ⇒ guard FATAL。已上游 issue #30，修好即移除过滤。
           for m in $(python3 zreflect/registry.py --selftest-modules); do
             if [ "$m" = "zreflect/facts.py" ]; then
-              echo "--- $m（bootstrap 两例依赖 tool_repo 假设，vendored 形态下跳过 —— issue #30）"
+              echo "--- $m（bootstrap 两例在 vendored 混居形态下裸崩（自有闸门被平台名册拷进夹具）—— 上游 issue #32）"
               python3 "$m" --selftest | tail -2 || true
               continue
             fi
             echo "--- $m"; python3 "$m" --selftest || exit 1
           done
+      - name: 会话钩子壳自证（.kimi-code/hooks/einfacht-next.sh）
+        run: |
+          bash -n .kimi-code/hooks/einfacht-next.sh
+          sh .kimi-code/hooks/selftest.sh
       # 参考客户端是发给下游抄的代码，它自己没有任何测试的话就会静默腐烂。
       # 这一步只跑 examples/ 自己的离线测试（fake fetch，不联网），与契约闸门无关，
       # 所以放在最后：它红了说明示例坏了，不说明契约坏了。

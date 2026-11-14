@@ -250,7 +250,7 @@ def check_channels_online(channels, links, attempts=2):
             continue
         fb_sha, fb_code = probe_fallback(base)
         if fb_sha is None:
-            probs.append(M("sitelang.h6_no_fallback", name=name, code=fb_code))
+            probs.append(M("sitelang.h6_no_fallback", name=name, status=fb_code))
             continue
         dead, unreachable = [], []
         for l in links:
