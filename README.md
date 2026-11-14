@@ -91,6 +91,14 @@ channels.
 4. **Push discipline** — `README.md` is updated in the same batch as every push (pre-push and CI
    apply the same criterion, and single-entry mode does not degrade it); `--no-verify` only hides it
    locally, CI is the enforcement point that cannot be skipped.
+5. **Push path is permanently closed (final state, ruled 2026-11-14)** — the node-side gh credential
+   is `PlumHelper` (pull=true / push=false / admin=false) and **permanently** so: `ArchivalEra`'s
+   token will never be re-issued. There is **no write path from this machine** — no push, no fork,
+   no PR branch. This is not an outage and must not be "fixed": do not retry pushes, do not wait
+   for credentials to come back. The delivery path is **local edits → report the change to
+   `wo-u-maintainer` over the W/o U phone network (diff summary / findings / evidence) → the owner
+   lands it on the owner side**. Local commits are the safe resting state for deliverables; gates
+   run locally as always.
 
 ## Status
 
