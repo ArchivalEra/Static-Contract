@@ -1,6 +1,6 @@
 {
   "approver_pub": "-----BEGIN PUBLIC KEY-----\nMCowBQYDK2VwAyEAvf9ckQEI6CkK30ookgtqjT6I3H0PXzo6ov25212pyDQ=\n-----END PUBLIC KEY-----\n",
-  "knobs_sha256": "86e74dc542c4554753844a4383e06be85584c131f9022ed6440926f8addccce3",
+  "knobs_sha256": "a9e23f4a4e3ab047f8b8d97d455798c4bc48682c75923b83590713b9c46e6934",
   "local_scripts": {
     "reflect-local/check_catalogue.py": "8ede2b8a579c4ea27adabf9d2dea43ba80b7cefa7640b7af84d892909d49ad7a",
     "reflect-local/check_site_build.py": "1e48f6aa1483e1b0541e88c8ee627aa2639b84b057d57e18f90ed1cd8e1b6c71",
@@ -15,6 +15,7 @@
     "check_instruments.py",
     "check_locks.py",
     "check_pins.py",
+    "check_right.py",
     "check_secrets.py",
     "check_world.py",
     "doctor.py"
@@ -43,5 +44,5 @@
   "revoked_ids": [],
   "schema": 2,
   "suite_seq": 1,
-  "suite_tree_sha256": "141b6dabaa12f53b95bc46a6f477dd247d901a0dd905c94dee905e09bf984e3d"
+  "suite_tree_sha256": "2d189b27caac6196a2a2598e2f2d0e68e64482b7709ef8b41c55c715b567d2f5"
 }
