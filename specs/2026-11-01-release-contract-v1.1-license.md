@@ -1,6 +1,10 @@
 # Release Contract v1.1 · License Protocol (Final)
 
 > **Status**: **Final** (2026-11-01), manifest `schema` raised to **3**.
+> **Split note (2026-11-24)**: For static artifact trees without a `v4` chunked manifest, the
+> standalone license & certificate protocol is split out as
+> [`2026-11-24-license-contract-l1.0.md`](2026-11-24-license-contract-l1.0.md) (`schema: "l1.0"`).
+> `v1.1` (`schema: 3`) remains unchanged for `v4` chunked releases.
 > Implementation: `tools/check-release-v4.py` adds V11–V15; `scripts/sync-catalogue.py` adds G7;
 > `scripts/build-site.py` renders the license column. **Nothing counts as landed until the validator self-proves** (see §8).
 >

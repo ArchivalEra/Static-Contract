@@ -4,10 +4,10 @@
   "local_scripts": {
     "reflect-local/check_catalogue.py": "8ede2b8a579c4ea27adabf9d2dea43ba80b7cefa7640b7af84d892909d49ad7a",
     "reflect-local/check_site_build.py": "1e48f6aa1483e1b0541e88c8ee627aa2639b84b057d57e18f90ed1cd8e1b6c71",
-    "reflect-local/check_site_lang.py": "baef1350b06ca2284af6d8ec0a467a7f03a9f33472f97f3f6e8e5ceea63483ac",
+    "reflect-local/check_site_lang.py": "95af1b5cb954844d2718f656be9fb77a429db60c25733222b16f2fd3750babb9",
     "reflect-local/hook.py": "7b743f4ca7cd3afeede891839e4df69f93f9f8c2289cd4c7253d0582b54de421",
-    "reflect-local/measure_static_contract.py": "bfaf13a4c2748550ee134ccd59239e7f184474e504620327fb427c3bcc9f6ff4",
-    "reflect-local/principles.json": "dce6747da12a535f02db37264611279dafccaea391ee6315314a4a000d0143c5"
+    "reflect-local/measure_static_contract.py": "ca2561149cf67485a7b1d959d5a884ce1c450f73544cde2c94030bca8fab2007",
+    "reflect-local/principles.json": "cea103480d437b2bcf053c0cedea096da842edcac17f4d205414f87f464508fd"
   },
   "lock_core": true,
   "off_gates": [
@@ -22,13 +22,19 @@
   "principles": {
     "doc_py_sha256": "688513c088d62eaede5a1d3b42d87f836511b49fdf2df172218b073077d5bde2",
     "no_principles": false,
-    "principles_md_sha256": "760cb4cbcaa345ad2ea035491beb636d4ba485342f71c3d53dbf5726056cff2b"
+    "principles_md_sha256": "702ab77c32009a1bab2012070fcf18ec75a072db0338ddd71d5aef6ff92714be"
   },
   "questions": {
     "questions/05-zstd-vs-gzip-on-edgeone.md": {
       "body_sha256": "ed16e7e789c635cbe8589a5360e183592826de87b85e883e39c6ada3efc04632",
       "settling": "`test -x /mnt/hdd/zcode-test/harness/poc-v4b.mjs && node /mnt/hdd/zcode-test/harness/poc-v4b.mjs https://static.isui.ren/LLVM-wasm/v0.1.6 {zstd,gzip} 8` -- rc=0 => zstd 中位数快 ≥10%，结案（顺序成立）；rc!=0 => zstd 不快或结算件缺失，保持现状并明写「未经真链路验证」。 ## 结算判据（能结案的实验） ```bash # 在 isui.ren 真链路（EdgeOne 反代）上，同一份分片产物分别按 zstd / gzip 拉全套， # 各跑 5 次，取中位数比总耗时（含解码）。 for codec in zstd gzip; do for i in 1 2 3 4 5; do node /mnt/hdd/zcode-test/harness/poc-v4b.mjs \"https://<真站>/<release>\" $codec 8 done done ``` - **rc=0（zstd 中位数比 gzip 快 ≥10%）** ⇒ `codecs` 顺序 `[zstd, gzip, identity]` 成立， 本悬案结案，结论写进 `STATE.md`。 - **rc=1（zstd 不更快，甚至更慢）** ⇒ **顺序要改成 `[gzip, zstd, identity]`** （gzip 是浏览器原生，零解码器）——这是本次审查建议的修正，但**不该在没测之前就改**。 - **rc=2（测不出来：EdgeOne 抖动压过差异）** ⇒ 保持现状并在 `STATE.md` 明写 「顺序未经真链路验证，按体积理论选择」。 ## 关联 - 该推断原写在 `STATE.md` 的 v4 条目里（「真实 EdgeOne 上 zstd 靠 26.6% 体积优势会赢，这条是推断」） ——**保留原话但指向本悬案**，不算违规（纪律 5 允许推断出现在活状态，条件是挂在悬案上）。 - 一旦结案，`tools/make-manifest-v4.py` 的 `--codecs` 默认值可能要改。",
       "sha256": "e5bf967b9aaed0c6298dce194ebaf22b0015254f17c67d84364e4d7e203f37ac",
+      "status": "ready-for-human"
+    },
+    "questions/06-license-contract-l1.md": {
+      "body_sha256": "ae8a0d578380046ffc0a1d927bc6336540b19392ae0a34bd7543a05088be16c2",
+      "settling": "`python3 tools/check-license-l1.py --selftest` -- rc=0 => l1.0 独立契约规范与校验器自证全绿，待用户确认定稿后转为 resolved；rc!=0 => 契约校验自证未通过 ## 关联 - [specs/2026-11-24-license-contract-l1.0.md](../specs/2026-11-24-license-contract-l1.0.md) - [tools/check-license-l1.py](../tools/check-license-l1.py) - [specs/2026-11-01-release-contract-v1.1-license.md](../specs/2026-11-01-release-contract-v1.1-license.md)",
+      "sha256": "8a229eb031bf3e809faaa9ed2a51ac4ab64c8a00e4c75fbd715a0bd98a2eeb6d",
       "status": "ready-for-human"
     }
   },

@@ -65,6 +65,11 @@ def measure():
             "release validator selftest pass count (V1-V11)",
         ),
         (
+            "tool_check_license_selftest_pass",
+            "tools/check-license-l1.py",
+            "standalone license contract l1.0 validator selftest pass count (L1-L5)",
+        ),
+        (
             "site_build_selftest_pass",
             "scripts/build-site.py",
             "site builder selftest pass count (catalogue + zero-byte gate + determinism)",

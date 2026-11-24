@@ -1,21 +1,21 @@
 {
  "schema": 1,
- "generated": "2026-11-24T09:04:46+0800",
+ "generated": "2026-11-24T17:31:53+0800",
  "_why": "事实台账：每条 = 一个测出来的值 + 复跑命令 + 出处。别手改，跑 zreflect/facts.py。",
  "facts": {
   "specs_md": {
-   "value": 7,
+   "value": 8,
    "cmd": "ls specs/*.md | wc -l",
    "source": "specs/",
-   "measured_at": "2026-11-24T09:04:43+0800",
-   "first_seen": "2026-11-01",
+   "measured_at": "2026-11-24T17:31:49+0800",
+   "first_seen": "2026-11-24",
    "note": "contract canon + evolution history document count (canon = v4)"
   },
   "tool_manifest_selftest_pass": {
    "value": 43,
    "cmd": "python3 tools/make-manifest-v4.py --selftest 2>/dev/null | grep -c '^PASS'",
    "source": "tools/make-manifest-v4.py",
-   "measured_at": "2026-11-24T09:04:44+0800",
+   "measured_at": "2026-11-24T17:31:51+0800",
    "first_seen": "2026-11-01",
    "note": "manifest generator selftest pass count (allowlist + v4 shape + boundaries)"
   },
@@ -23,15 +23,23 @@
    "value": 37,
    "cmd": "python3 tools/check-release-v4.py --selftest 2>/dev/null | grep -c '^PASS'",
    "source": "tools/check-release-v4.py",
-   "measured_at": "2026-11-24T09:04:44+0800",
+   "measured_at": "2026-11-24T17:31:51+0800",
    "first_seen": "2026-11-01",
    "note": "release validator selftest pass count (V1-V11)"
+  },
+  "tool_check_license_selftest_pass": {
+   "value": 32,
+   "cmd": "python3 tools/check-license-l1.py --selftest 2>/dev/null | grep -c '^PASS'",
+   "source": "tools/check-license-l1.py",
+   "measured_at": "2026-11-24T17:31:51+0800",
+   "first_seen": "2026-11-24",
+   "note": "standalone license contract l1.0 validator selftest pass count (L1-L5)"
   },
   "site_build_selftest_pass": {
    "value": 14,
    "cmd": "python3 scripts/build-site.py --selftest 2>/dev/null | grep -c '^PASS'",
    "source": "scripts/build-site.py",
-   "measured_at": "2026-11-24T09:04:44+0800",
+   "measured_at": "2026-11-24T17:31:51+0800",
    "first_seen": "2026-11-02",
    "note": "site builder selftest pass count (catalogue + zero-byte gate + determinism)"
   },
@@ -39,7 +47,7 @@
    "value": 21,
    "cmd": "python3 scripts/sync-catalogue.py --selftest 2>/dev/null | grep -c '^PASS'",
    "source": "scripts/sync-catalogue.py",
-   "measured_at": "2026-11-24T09:04:46+0800",
+   "measured_at": "2026-11-24T17:31:53+0800",
    "first_seen": "2026-11-24",
    "note": "catalogue deriver selftest pass count (G1-G7)"
   },
@@ -47,7 +55,7 @@
    "value": 10,
    "cmd": "python3 scripts/verify-channels.py --selftest 2>/dev/null | grep -c '^PASS'",
    "source": "scripts/verify-channels.py",
-   "measured_at": "2026-11-24T09:04:46+0800",
+   "measured_at": "2026-11-24T17:31:53+0800",
    "first_seen": "2026-11-24",
    "note": "channel verifier selftest pass count (fingerprint + owned routing)"
   },
@@ -55,7 +63,7 @@
    "value": 0,
    "cmd": "python3 -c \"import json;print(len(json.load(open('site/catalogue.json'))['releases']))\"",
    "source": "site/catalogue.json",
-   "measured_at": "2026-11-24T09:04:46+0800",
+   "measured_at": "2026-11-24T17:31:53+0800",
    "first_seen": "2026-11-01",
    "note": "release entries in the fallback catalogue (must stay 0)"
   },
@@ -63,7 +71,7 @@
    "value": 8,
    "cmd": "python3 -c \"import json;print(len(json.load(open('retractions.json'))['retractions']))\"",
    "source": "retractions.json",
-   "measured_at": "2026-11-24T09:04:46+0800",
+   "measured_at": "2026-11-24T17:31:53+0800",
    "first_seen": "2026-11-24",
    "note": "retracted assertions guarded against resurfacing"
   },
@@ -71,7 +79,7 @@
    "value": "141b6dabaa12f53b95bc46a6f477dd247d901a0dd905c94dee905e09bf984e3d",
    "cmd": "python3 zreflect/registry.py --verify-seal",
    "source": "seal",
-   "measured_at": "2026-11-24T09:04:46+0800",
+   "measured_at": "2026-11-24T17:31:53+0800",
    "first_seen": "2026-11-24",
    "note": "共享核心双层 SHA-256 Merkle 根（由 registry.py --verify-seal 复跑验证）"
   }

@@ -29,11 +29,12 @@ CATALOGUE_SRC = os.path.join(HERE, "site", "catalogue.json")
 SOURCES_SRC = os.path.join(HERE, "site", "sources.json")
 CHANNELS_SRC = os.path.join(HERE, "site", "channels.json")
 
-# 发布到站点的契约文档：只有现行权威两份。历史契约（v0–v3、v3-absorption-audit）
+# 发布到站点的契约文档：现行权威三份（v4 + v1.1 + l1.0）。历史契约（v0–v3、v3-absorption-audit）
 # 留在仓库里供追溯，不上站——读者读到已废弃的协议只会误事。
 PUBLISHED_SPECS = (
     "2026-10-30-release-contract-v4.md",
     "2026-11-01-release-contract-v1.1-license.md",
+    "2026-11-24-license-contract-l1.0.md",
 )
 # 产物根层的文件（除 index.html / files.json 由构建器生成）
 PUBLISHED_ROOT = ("LICENSE", "catalogue.json", "sources.json")
@@ -360,6 +361,7 @@ pre { font-family:monospace; background:#f4f4f8; border:1px solid #999;
       <div class="content"><ul class="menu">
         <li><a href="contract/2026-10-30-release-contract-v4.md">v4 &mdash; V1&ndash;V10</a></li>
         <li><a href="contract/2026-11-01-release-contract-v1.1-license.md">v1.1 &mdash; V11</a></li>
+        <li><a href="contract/2026-11-24-license-contract-l1.0.md">l1.0 &mdash; L1&ndash;L5</a></li>
       </ul></div>
     </div>
     <div class="block">
@@ -406,11 +408,14 @@ pre { font-family:monospace; background:#f4f4f8; border:1px solid #999;
     <div class="block">
       <div class="caption"><a name="docs" style="color:#fff">Contract</a></div>
       <div class="content">
-        <p><b>Two documents.</b>
+        <p><b>Three documents.</b>
            <a href="contract/2026-10-30-release-contract-v4.md">v4</a> defines the
            manifest structure and invariants V1&ndash;V10.
            <a href="contract/2026-11-01-release-contract-v1.1-license.md">v1.1</a> defines
-           the license field, invariant V11, and <code>schema: 3</code>.
+           the release-manifest license field, invariant V11, and <code>schema: 3</code>.
+           <a href="contract/2026-11-24-license-contract-l1.0.md">l1.0</a> defines the
+           standalone <code>rights.json</code> &amp; co-distributed certificate protocol (L1&ndash;L5)
+           for static directory distributions.
            Earlier drafts are superseded and are not published here.
            <b>Not declared stable.</b></p>
       </div>
@@ -526,7 +531,8 @@ def selftest():
                     names.add(os.path.relpath(os.path.join(root, n), os.path.join(d, "dist")))
             need = {"index.html", "catalogue.json", "LICENSE", "sources.json",
                     "contract/2026-10-30-release-contract-v4.md",
-                    "contract/2026-11-01-release-contract-v1.1-license.md"}
+                    "contract/2026-11-01-release-contract-v1.1-license.md",
+                    "contract/2026-11-24-license-contract-l1.0.md"}
             return need <= names and all(not ASSET_SHAPE.search(n) for n in names)
         finally:
             shutil.rmtree(d, ignore_errors=True)

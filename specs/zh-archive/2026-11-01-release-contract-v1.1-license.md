@@ -1,6 +1,9 @@
 # 发布契约 v1.1 · 许可证协议（定稿）
 
 > **状态**：**定稿**（2026-11-01），manifest `schema` 升至 **3**。
+> **拆分说明（2026-11-24）**：不使用 `v4` 分片 `manifest.json` 的静态产物目录，请改用独立拆分出的
+> [`2026-11-24-license-contract-l1.0.md`](2026-11-24-license-contract-l1.0.md)（`schema: "l1.0"`）。
+> `v1.1`（`schema: 3`）继续用于 `v4` 分片发行，保持不变。
 > 实现：`tools/check-release-v4.py` 加 V11–V15；`scripts/sync-catalogue.py` 加 G7；
 > `scripts/build-site.py` 渲染许可列。**校验器自证通过后才算落地**（见 §9）。
 >
