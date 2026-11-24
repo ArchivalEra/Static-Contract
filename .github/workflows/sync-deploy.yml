@@ -68,7 +68,7 @@ jobs:
           echo "CATALOGUE_DERIVED=$RUNNER_TEMP/catalogue.json" >> "$GITHUB_ENV"
 
       - name: 站点闸门（英文 / 废弃标 / 链接）—— 构建前，查源与 catalogue
-        run: python3 zreflect/check_site_lang.py
+        run: python3 reflect-local/check_site_lang.py
 
       - name: 构建站点
         run: python3 scripts/build-site.py --out site/dist
@@ -109,7 +109,7 @@ jobs:
           set -euo pipefail
           # 在线探测发现死链 ⇒ 红。**某通道不可达 ⇒ 也红**（「它没问题」没有证据）。
           # 若不希望某通道阻塞发布，把它的 base 从 site/channels.json 移除并写明原因。
-          python3 zreflect/check_site_lang.py --online
+          python3 reflect-local/check_site_lang.py --online
 
       - name: 线上验收（本镜像源必须吃到本次产物）
         env:

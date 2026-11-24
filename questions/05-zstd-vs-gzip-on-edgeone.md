@@ -1,6 +1,6 @@
 # 悬案 05：v4 的 zstd 变体在 EdgeOne 真链路上是否真的比 gzip 快（本地实测反了）
 
-**Status:** needs-triage
+**Status:** ready-for-human
 
 **Raised:** 2026-10-31（v4 落地时，两轴审查逮到「推断被写进活状态」）
 
@@ -30,7 +30,7 @@ v4 的 `codecs` 把 `zstd` 排第一，理由是**推断**：
 
 按本仓纪律 5：「推断写进 `questions/` 并注明哪个实验能结案」，不许写成现状。
 
-**Settling:** `node /mnt/hdd/zcode-test/harness/poc-v4b.mjs <真站>/<release> {zstd,gzip} 8` 各跑 5 次取中位数 —— zstd 中位数快 ≥10% ⇒ rc=0 结案（顺序成立）；zstd 不快或更慢 ⇒ rc=1（顺序应改 `[gzip, zstd, identity]`）；抖动压过差异 ⇒ rc=2（保持现状并明写"未经真链路验证"）。
+**Settling:** `test -x /mnt/hdd/zcode-test/harness/poc-v4b.mjs && node /mnt/hdd/zcode-test/harness/poc-v4b.mjs https://static.isui.ren/LLVM-wasm/v0.1.6 {zstd,gzip} 8` -- rc=0 => zstd 中位数快 ≥10%，结案（顺序成立）；rc!=0 => zstd 不快或结算件缺失，保持现状并明写「未经真链路验证」。
 
 ## 结算判据（能结案的实验）
 

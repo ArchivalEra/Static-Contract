@@ -1,0 +1,15 @@
+{
+  "REFLECT_DOC": "STATE.md",
+  "REFLECT_DOCS": "STATE.md,AGENTS.md,PRINCIPLES.md",
+  "REFLECT_FACTS": "FACTS.json",
+  "REFLECT_INVARIANTS": "invariants.json",
+  "REFLECT_LANG": "zh",
+  "REFLECT_LANGS": "zh",
+  "REFLECT_MEASURE_MODULE": "measure_static_contract",
+  "REFLECT_OFF_GATES": "check_ab.py,check_instruments.py,check_locks.py,check_pins.py,check_secrets.py,check_world.py,doctor.py",
+  "REFLECT_QUESTIONS": "questions",
+  "REFLECT_READMES": "README.md",
+  "REFLECT_REPLAY_TIMEOUT": "30",
+  "REFLECT_RETRACTIONS": "retractions.json",
+  "REFLECT_STALE_DAYS": "14"
+}

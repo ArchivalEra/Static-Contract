@@ -10,12 +10,6 @@ on:
 permissions:
   contents: read
 
-# Local equivalent of GitHub Code Quality for accounts without Team/Enterprise
-# (user ruling 2026-11-12; Shirone-personalized@dbdc43c is the shape reference).
-# No new lint rules: every entry below is a check this repo already owns and
-# gates.yml already runs — this workflow only makes the results visible and
-# comparable (PR summary + downloadable log artifact). Failures are reported
-# as real rc values, never disguised.
 jobs:
   assess:
     name: Assess ${{ github.repository }}
@@ -30,13 +24,9 @@ jobs:
           python-version: "3.13"
           check-latest: true
 
-      # Same instrument note as gates.yml: make-manifest-v4.py needs zstandard.
       - name: Install instrument deps
-        run: python3 -m pip install --quiet zstandard
+        run: python3 -m pip install --quiet zstandard cryptography 'ruff==0.17.3' 'mypy==1.13.0'
 
-      # shellcheck runs from its official image (the runner has no native package
-      # manager access needed); scanning is limited to this repo's own hook shells
-      # — suite shells (reflect-hooks/*) are vendored and belong to upstream.
       - name: Pull shellcheck instrument
         run: docker pull koalaman/shellcheck:stable
 
@@ -44,20 +34,18 @@ jobs:
         shell: bash
         run: |
           set +e
-          # The knob carrier is the reproducible source for the suite gates
-          # (same reason as gates.yml: sourcing einfacht-env.sh from a step
-          # script silently loads nothing because $0 is the temp script).
-          . reflect-hooks/Einfacht.env
-          declare -a names=(registry-roster facts-check gates-commit platform-selftests hook-shell site-build site-sync mail-tool release-validator release-generator hook-shellcheck)
+          declare -a names=(verify-seal registry-roster facts-check gates-commit gates-start harness ruff-check hook-shell site-build site-sync release-validator release-generator hook-shellcheck)
           declare -a cmds=(
+            'python3 zreflect/registry.py --verify-seal'
             'python3 zreflect/registry.py --gates'
-            'python3 zreflect/facts.py --check "${REFLECT_DOC:-STATE.md}"'
-            'python3 zreflect/registry.py --run commit'
-            'for m in $(python3 zreflect/registry.py --selftest-modules); do python3 "$m" --selftest > /dev/null 2>&1 || echo "$m rc=$?"; done; true'
+            'python3 zreflect/facts.py --check'
+            'python3 zreflect/registry.py --run commit --all'
+            'python3 zreflect/registry.py --run start-of-work --all'
+            'python3 zreflect/harness.py'
+            'python3 -m ruff check zreflect reflect-local'
             'bash -n .kimi-code/hooks/einfacht-next.sh && sh .kimi-code/hooks/selftest.sh'
             'python3 scripts/build-site.py --selftest'
             'python3 scripts/sync-catalogue.py --selftest'
-            'python3 scripts/mail-read.py --selftest'
             'python3 tools/check-release-v4.py --selftest'
             'python3 tools/make-manifest-v4.py --selftest'
             'docker run --rm -v "$PWD:/mnt/sc:ro" koalaman/shellcheck:stable /mnt/sc/.kimi-code/hooks/einfacht-next.sh /mnt/sc/.kimi-code/hooks/selftest.sh'
@@ -90,12 +78,6 @@ jobs:
           else
             echo "| (no results) | — | — |" >> "$GITHUB_STEP_SUMMARY"
           fi
-          {
-            echo ""
-            echo "Assessment uses each repository's existing gates (no new lint rules)."
-            echo "Known filtered item: the two \`facts.py\` bootstrap self-tests are skipped under the vendored mixed layout (upstream issue #32); the selftests entry reports their rc as-is."
-            echo "GitRoll context: findings are triaged as own / external bytes / false positive; see trash-can@gitroll/2026-11-12/_provenance-f-request.md."
-          } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload logs
         if: always()

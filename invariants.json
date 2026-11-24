@@ -1,0 +1,31 @@
+{
+  "_why": [
+    "Declarative grep-level invariants for Static-Contract configuration and site inputs.",
+    "Replay: python3 zreflect/check_invariants.py"
+  ],
+  "checks": [
+    {
+      "path": "knobs.json",
+      "must_contain": [
+        "\"REFLECT_MEASURE_MODULE\": \"measure_static_contract\""
+      ],
+      "why": "Data-layer entry must point to reflect-local/measure_static_contract.py instead of placeholder measure_example()."
+    },
+    {
+      "path": "site/catalogue.json",
+      "must_contain": [
+        "\"releases\": []"
+      ],
+      "why": "Fallback catalogue must remain empty; real entries are derived only by scripts/sync-catalogue.py."
+    },
+    {
+      "path": "site/channels.json",
+      "must_contain": [
+        "https://static.isui.ren/",
+        "https://static.mango-mesa.ccwu.cc/",
+        "\"owned\": true"
+      ],
+      "why": "Both owned mirror channels must stay declared in site/channels.json."
+    }
+  ]
+}

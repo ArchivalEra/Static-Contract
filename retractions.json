@@ -1,11 +1,56 @@
 {
  "_why": [
-  "翻案台账：每条 = 一条**已被推翻**的断言。`text` 是它的特征片段（会被当搜索串在活状态文档里找）。",
-  "`why` 说它为什么错，`evidence` 给复跑方式或出处，`fixed_in` 说现在哪里说对了。",
-  "`check_retractions.py` 的判据：活状态文档里只要出现 `text`，该行必须带更正标记，",
-  "否则报红 —— 被推翻的断言不许悄悄回来当现状。本仓目前无翻案记录；",
-  "第一条翻案发生时，从这里开始记（改动需过 --accept-changes 类守卫的对应闸门）。",
-  "复跑：python3 zreflect/check_retractions.py"
+  "Retraction ledger: each entry is an overturned assertion whose signature snippet may not reappear in living-state documents.",
+  "Replay: python3 zreflect/check_retractions.py"
  ],
- "retractions": []
+ "retractions": [
+  {
+   "id": "R-001",
+   "text": "isui.ren/static",
+   "evidence": "python3 -c \"import json,sys;cs=json.load(open('site/channels.json'))['channels'];sys.exit(0 if all('isui.ren/static' not in c.get('base','') for c in cs) else 1)\"",
+   "fixed_in": "site/channels.json (2026-11-04 EdgeOne site line moved to https://static.isui.ren/)"
+  },
+  {
+   "id": "R-002",
+   "text": "HEART_DISPATCH_TOKEN",
+   "evidence": "python3 -c \"import sys;t=open('.github/workflows/sync-deploy.yml').read();sys.exit(0 if 'HEART_DISPATCH_TOKEN' not in t else 1)\"",
+   "fixed_in": ".github/workflows/sync-deploy.yml (2026-11-04 EdgeOne pulls deploy-eo directly without dispatch)"
+  },
+  {
+   "id": "R-003",
+   "text": "LicenseRef-nonfree-rust-sort-kernel",
+   "evidence": "python3 tools/check-release-v4.py --selftest",
+   "fixed_in": "HISTORY.md (2026-11-02 retracted; Octave-Full-Wasm uses AGPL-3.0-or-later)"
+  },
+  {
+   "id": "R-004",
+   "text": "Einfacht.env",
+   "evidence": "python3 -c \"import os,sys;sys.exit(0 if os.path.isfile('knobs.json') and not os.path.exists('reflect-hooks/Einfacht.env') else 1)\"",
+   "fixed_in": "knobs.json (Trust v2 unified knob carrier)"
+  },
+  {
+   "id": "R-005",
+   "text": "maintaince.md",
+   "evidence": "python3 -c \"import os,sys;sys.exit(0 if not os.path.exists('maintaince.md') else 1)\"",
+   "fixed_in": "PRINCIPLES.md (2026-11-24 retired into three fact forms and HISTORY.md)"
+  },
+  {
+   "id": "R-006",
+   "text": "docs/incidents.md",
+   "evidence": "python3 -c \"import os,sys;sys.exit(0 if not os.path.exists('docs/incidents.md') else 1)\"",
+   "fixed_in": "HISTORY.md (2026-11-24 non-public incident log archived)"
+  },
+  {
+   "id": "R-007",
+   "text": "docs/rulings.md",
+   "evidence": "python3 -c \"import os,sys;sys.exit(0 if not os.path.exists('docs/rulings.md') else 1)\"",
+   "fixed_in": "HISTORY.md (2026-11-24 rulings evidence archived)"
+  },
+  {
+   "id": "R-008",
+   "text": "vendor/Einfacht",
+   "evidence": "python3 zreflect/registry.py --verify-seal",
+   "fixed_in": "zreflect/SEAL.json (Trust v2 sealed core replaces vendored snapshot)"
+  }
+ ]
 }

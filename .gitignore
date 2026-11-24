@@ -7,20 +7,24 @@
 !LICENSE
 !NOTICE
 !README.md
+!AGENTS.md
 !STATE.md
-!maintaince.md
+!PRINCIPLES.md
+!HISTORY.md
 !FACTS.json
+!ANCHORS.json
+!knobs.json
+!invariants.json
 !retractions.json
-!/vendor/
+!ruff.toml
 
-# ===== Einfacht 事实系统（2026-11-01 接线，平台自 vendor/Einfacht 6e4e6e8）=====
+# ===== Einfacht Trust v2（zreflect/ 核心封签 + reflect-local/ 本仓扩展）=====
 !/zreflect/
-!/reflect-hooks/
+!/reflect-local/
 
-# ===== 契约正典与工具链（2026-11-01 自 extra-content 移交落库）=====
+# ===== 契约正典与工具链 =====
 !/specs/
 !/specs/*.md
-# 中文原版归档（不发布到站点，只留可读历史）
 !/specs/zh-archive/
 !/specs/zh-archive/*.md
 !/tools/
@@ -29,68 +33,44 @@
 !/questions/*.md
 !/site/
 !/site/*.json
-# 构建产物只进 deploy 分支，不进 main
 /site/dist/
+/site/catalogue.live.json
 
-# ===== 历史文档（2026-11-03）：事故编年史 / 裁定原文 =====
-# 白名单模式下不显式放行就不进 git（同上踩过的坑）
-!/docs/
-!/docs/*.md
-# 参考客户端（仓库内容，不进 dist —— H9 白名单仍恰好 7 个文件）
+# ===== 参考客户端与生产者模板 =====
 !/examples/
 !/examples/*.py
 !/examples/*.ts
 !/examples/*.md
 !/examples/*.json
-# 生产者侧模板（不是可运行 CI，是给下游抄的骨架）
 !/examples/producer/
 !/examples/producer/*.md
 !/examples/producer/*.yml
-# 离线测试（跑测试要 node_modules，那是本地产物，不进库）
 !/examples/test/
 !/examples/test/*.ts
 /examples/node_modules/
 /examples/package-lock.json
 
-# ===== 部署自动更新链（2026-11-01）=====
+# ===== 部署与门禁工作流 =====
 !/.github/
 !/.github/workflows/
 !/.github/workflows/*.yml
 
-# ===== CF 站点线 Worker（2026-11-06 自课程站仓收编：源码单文件，无构建产物）=====
-# ⚠️ 白名单模式下新增目录必须放行，否则文件不进 git 且"看不见"（本集群踩过的坑）
+# ===== CF 站点线 Worker =====
 !/worker/
 !/worker/*.mjs
 !/worker/*.toml
 !/worker/*.md
+/worker/.wrangler/
 
-# 放行整个目录（含其下所有内容）时取消注释：
-# !/src/
-# 只放行目录内部分内容时：
-# !/src/
-# /src/*
-# !/src/contracts/
-
-# ===== mail/ + scripts/（2026-10-31 由 Octave-Extra-Content 建立）=====
-# ⚠️ 白名单模式下新增目录必须放行，否则文件不进 git 且"看不见"（本集群踩过的坑）
-!mail/
-!mail/*.md
-!mail/read/
-!mail/read/*.md
+# ===== 站点与同步脚本 =====
 !scripts/
 !scripts/*.py
 
-# 字节码缓存：白名单下 tools/*.py 的放行模式会被 *.pyc 绕过（实测踩过）
+# ===== 字节码缓存 =====
 __pycache__/
 *.pyc
 
-# 派生 catalogue 的实时副本（CI 写，供闸门读；不进 git）
-/site/catalogue.live.json
-# wrangler 本地缓存（deploy 时产生，含账号信息，绝不入库）
-/worker/.wrangler/
-
-# ===== 本仓的 kimi-code 会话钩子壳（2026-11-08 收编：唯一产地在仓里，
-# 宿主 ~/.kimi-code/config.toml 只引用；CI 跑它的自证与 bash -n 语法闸）=====
+# ===== 本仓会话钩子薄壳 =====
 !/.kimi-code/
 !/.kimi-code/*.json
 !/.kimi-code/hooks/
