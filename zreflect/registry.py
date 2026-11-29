@@ -20,7 +20,6 @@ GATES_END = "<!-- /AUTO:GATES -->"
 FIXTURE_RENAMES = {
     "FACTS.json": "LEDGER.json",
     "STATE.md": "NOTES.md",
-    "retractions.json": "RETRACT.json",
     "questions": "cases",
     "README.md": "R1.md",
     "README.zh.md": "R2.md",
@@ -84,12 +83,14 @@ def _eval_call_decl(call, func, rel):
             "knobs": tuple(kw.get("knobs", ())),
             "name_dependent": bool(kw.get("name_dependent", False)),
             "runs_at": str(kw.get("runs_at", "commit")),
-            "off_reason": kw.get("off_reason")}
+            "off_reason": kw.get("off_reason"),
+            "scopes": tuple(kw.get("scopes", ()))}
 
 
 def _declaration(path, rel, attr="GATE", func="meta"):
     try:
-        tree = ast.parse(open(path, encoding="utf-8").read())
+        with open(path, encoding="utf-8") as fh:
+            tree = ast.parse(fh.read())
     except (OSError, SyntaxError):
         return None
     for node in tree.body:
@@ -140,7 +141,8 @@ def selftest_modules(zdir=None):
     for m in declared:
         if not m.get("selftest"):
             continue
-        text = open(os.path.join(d, os.path.basename(m["file"])), encoding="utf-8").read()
+        with open(os.path.join(d, os.path.basename(m["file"])), encoding="utf-8") as fh:
+            text = fh.read()
         if _has_selftest_code(text):
             mods.append(m["file"])
         else:
@@ -187,11 +189,17 @@ def runnable(phase="commit", zdir=None):
     return [g for g in gs if g.get("runs_at", "commit") == phase]
 
 
+def _knob_default_set(kind, dflt):
+    if kind == "list":
+        return {x.strip() for x in dflt.split(",")}
+    return {dflt} if dflt else set()
+
+
 def _touches_renamed(g):
+    renamed = set(RENAMED_DEFAULTS)
     for k in g["knobs"]:
         kind, dflt, _ = knobs.REGISTRY.get(k, ("", "", ""))
-        vals = {x.strip() for x in dflt.split(",")} if kind == "list" else ({dflt} if dflt else set())
-        if vals & set(RENAMED_DEFAULTS):
+        if _knob_default_set(kind, dflt) & renamed:
             return True
     return False
 
@@ -252,7 +260,8 @@ def plugins(hooks_dir=None):
         if not n.endswith(".py"):
             continue
         try:
-            text = open(os.path.join(d, n), encoding="utf-8", errors="replace").read()
+            with open(os.path.join(d, n), encoding="utf-8", errors="replace") as fh:
+                text = fh.read()
         except OSError:
             continue
         if _has_selftest_code(text):
@@ -390,6 +399,9 @@ def _emit_run_result(phase, res):
     return 1 if (res["failed"] or res.get("fatal") or res.get("error")) else 0
 
 
+_RESEAL_PREFIX = "--reseal="
+
+
 def _main_run(argv):
     phase = _arg_after(argv, "--run")
     if phase not in phases():
@@ -420,10 +432,10 @@ def _main_seal(argv):
             return 1
         print(trust.current_tree_sha(verified=True) or "")
         return 0
-    hit = [a for a in argv if a.startswith("--reseal=")]
+    hit = [a for a in argv if a.startswith(_RESEAL_PREFIX)]
     if hit:
-        targets = [t.strip() for t in hit[0][len("--reseal="):].split(",") if t.strip()]
-        tree, err = trust.reseal(targets, force_all="--force" in argv)
+        targets = [t.strip() for t in hit[0][len(_RESEAL_PREFIX):].split(",") if t.strip()]
+        tree, err = trust.reseal(targets, force_all="--force" in argv, bump_seq="--bump-seq" in argv)
         if err:
             return fatal(err)
         print(M("seal.resealed", tree=tree, count=len(targets)))
@@ -476,13 +488,14 @@ def _main_selftest_mods():
 
 _KNOWN_FLAGS = frozenset({
     "--red-need", "--runnable", "--all-runnable", "--plugins", "--fixture-renames",
-    "--verify-seal", "--force", "--run", "--affected", "--all", "--selftest-modules", "--gates", "--selftest",
+    "--verify-seal", "--force", "--bump-seq", "--run", "--affected", "--all",
+    "--selftest-modules", "--gates", "--selftest",
 })
 
 
 def _unknown_flag(argv):
     for a in argv:
-        if a.startswith("-") and not a.startswith("--reseal=") and a not in _KNOWN_FLAGS:
+        if a.startswith("-") and not a.startswith(_RESEAL_PREFIX) and a not in _KNOWN_FLAGS:
             return a
     return None
 

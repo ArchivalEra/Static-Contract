@@ -77,6 +77,8 @@ export interface LicenseRef {
   url: string;
 }
 
+export type EntryRole = "payload" | "license" | "notice";
+
 /** One entry, resolved: which variant this client will fetch, under which license. */
 export interface EntryInfo {
   /** `<product>/<name>` — unique within a release (V3). */
@@ -87,7 +89,7 @@ export interface EntryInfo {
   readonly bytes: number;
   /** sha256 of the decoded bytes. `read()` does not resolve until it matches. */
   readonly sha256: string;
-  readonly role: "payload" | "license" | "notice";
+  readonly role: EntryRole;
   /** The codec this client will use for this entry. A fact, not a prediction. */
   readonly codec: string;
   /** `entries[].license` when present, else the release default, else null. */
@@ -885,6 +887,44 @@ class RootHealth {
     return Math.max(DEFAULT_ATTEMPT_BUDGET_MS, Math.ceil(plausible));
   }
 
+  private async fetchFromRoot(
+    root: string,
+    rootIndex: number,
+    attempt: (root: string, signal: AbortSignal) => Promise<Bytes>,
+    budgetMs: number,
+  ): Promise<{ bytes?: Bytes; last?: unknown; answeredWithStatus: boolean }> {
+    let last: unknown;
+    let answeredWithStatus = false;
+
+    for (let tryNo = 1; tryNo <= this.attemptsPerRoot; tryNo++) {
+      const budget = new AbortController();
+      const timer = setTimeout(() => budget.abort(), budgetMs);
+      try {
+        const bytes = await attempt(root, budget.signal);
+        // Only this root's own success pays down its debt.
+        this.failures[rootIndex] = Math.max(0, this.failures[rootIndex] - 1);
+        return { bytes, answeredWithStatus: false };
+      } catch (e) {
+        // A caller-driven abort is not this root's fault: rethrow instead of
+        // burning the ledger and trying the next root, which would keep
+        // fetching after the consumer asked to stop.
+        if (isAbort(e) && !budget.signal.aborted) throw e;
+        last = e;
+        // A status is an answer from this root: a 404 will still be a 404 on
+        // a retry, so skip the rest of this root's budget and move on.
+        if (isStatus(e)) {
+          answeredWithStatus = true;
+          break;
+        }
+        // Otherwise a stall or transport failure — spend another attempt.
+      } finally {
+        clearTimeout(timer);
+      }
+    }
+
+    return { last, answeredWithStatus };
+  }
+
   /** Tries each root in least-failed-first order, each with its own attempt budget. */
   async fetchAcrossRoots(
     attempt: (root: string, signal: AbortSignal) => Promise<Bytes>,
@@ -897,41 +937,14 @@ class RootHealth {
 
     let last: unknown;
     let lastRoot = "";
+    const budgetMs = this.budgetFor(expectBytes);
 
     for (const { root, i } of order) {
-      let delivered = false;
-      let answeredWithStatus = false;
-
-      const budgetMs = this.budgetFor(expectBytes);
-      for (let tryNo = 1; tryNo <= this.attemptsPerRoot; tryNo++) {
-        const budget = new AbortController();
-        const timer = setTimeout(() => budget.abort(), budgetMs);
-        try {
-          const bytes = await attempt(root, budget.signal);
-          delivered = true;
-          // Only this root's own success pays down its debt.
-          this.failures[i] = Math.max(0, this.failures[i] - 1);
-          return bytes;
-        } catch (e) {
-          // A caller-driven abort is not this root's fault: rethrow instead of
-          // burning the ledger and trying the next root, which would keep
-          // fetching after the consumer asked to stop.
-          if (isAbort(e) && !budget.signal.aborted) throw e;
-          last = e;
-          lastRoot = root;
-          // A status is an answer from this root: a 404 will still be a 404 on
-          // a retry, so skip the rest of this root's budget and move on.
-          if (isStatus(e)) {
-            answeredWithStatus = true;
-            break;
-          }
-          // Otherwise a stall or transport failure — spend another attempt.
-        } finally {
-          clearTimeout(timer);
-        }
-      }
-
-      if (!delivered && !answeredWithStatus) {
+      const res = await this.fetchFromRoot(root, i, attempt, budgetMs);
+      if (res.bytes !== undefined) return res.bytes;
+      last = res.last;
+      lastRoot = root;
+      if (!res.answeredWithStatus) {
         // Only transport failures count against a root. A 404 (or any status) is
         // the root answering correctly about a file it does not have — one bad
         // chunk must not permanently demote a healthy mirror for every other

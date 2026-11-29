@@ -30,7 +30,7 @@ v4 的 `codecs` 把 `zstd` 排第一，理由是**推断**：
 
 按本仓纪律 5：「推断写进 `questions/` 并注明哪个实验能结案」，不许写成现状。
 
-**Settling:** `test -x /mnt/hdd/zcode-test/harness/poc-v4b.mjs && node /mnt/hdd/zcode-test/harness/poc-v4b.mjs https://static.isui.ren/LLVM-wasm/v0.1.6 {zstd,gzip} 8` -- rc=0 => zstd 中位数快 ≥10%，结案（顺序成立）；rc!=0 => zstd 不快或结算件缺失，保持现状并明写「未经真链路验证」。
+**Settling:** 不存在 -- 本票第一交付物：恢复或新建 EdgeOne 真链路基准脚本（原 `/mnt/hdd/zcode-test/harness/poc-v4b.mjs` 当前不在盘）并在 `https://static.isui.ren/` 对比 zstd 与 gzip 中位数耗时，随后更新结算判据
 
 ## 结算判据（能结案的实验）
 

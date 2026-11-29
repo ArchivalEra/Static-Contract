@@ -42,6 +42,9 @@ import urllib.request
 
 HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 FINGERPRINT = "STATIC-CONTRACT-BUILD"
+CATALOGUE_NAME = "catalogue.json"
+INDEX_NAME = "index.html"
+TEST_BASE_URL = "https://x/"
 
 
 def fetch(url, timeout=25):
@@ -50,7 +53,7 @@ def fetch(url, timeout=25):
         return r.read()
 
 
-def check_channel(name, base, expected_cat, expected_verified, expected_n,
+def check_channel(name, base, expected_verified, expected_n,
                   expected_fp, fetcher=fetch):
     """验一个通道。返回问题列表（空 = 通过）。"""
     out = []
@@ -58,14 +61,13 @@ def check_channel(name, base, expected_cat, expected_verified, expected_n,
 
     # P1 + P2 catalogue
     try:
-        body = fetcher(base + "catalogue.json")
-    except (urllib.error.URLError, OSError, TimeoutError) as e:
-        return ["P1 %s 不可达: %s（不可达不是「没问题」——没有证据"\
-                "就不能说它对）" % (name, e)]
+        body = fetcher(base + CATALOGUE_NAME)
+    except OSError as e:
+        return ["P1 %s 不可达: %s（不可达不是「没问题」——没有证据就不能说它对）" % (name, e)]
     try:
         cat = json.loads(body.decode("utf-8"))
-    except (ValueError, UnicodeDecodeError) as e:
-        return ["P1 %s catalogue.json 不是合法 JSON: %s（%d 字节）" % (name, e, len(body))]
+    except ValueError as e:
+        return ["P1 %s %s 不是合法 JSON: %s（%d 字节）" % (name, CATALOGUE_NAME, e, len(body))]
 
     got_verified = cat.get("verified_at")
     if got_verified != expected_verified:
@@ -77,19 +79,19 @@ def check_channel(name, base, expected_cat, expected_verified, expected_n,
 
     # P3 index.html 指纹
     try:
-        idx = fetcher(base + "index.html").decode("utf-8", "replace")
-    except (urllib.error.URLError, OSError, TimeoutError) as e:
-        out.append("P3 %s index.html 取不到: %s" % (name, e))
+        idx = fetcher(base + INDEX_NAME).decode("utf-8", "replace")
+    except OSError as e:
+        out.append("P3 %s %s 取不到: %s" % (name, INDEX_NAME, e))
     else:
         if expected_fp not in idx:
-            out.append("P3 %s index.html 不含本次构建指纹 %r（%d 字节）⇒ 停在旧构建"
-                       % (name, expected_fp, len(idx)))
+            out.append("P3 %s %s 不含本次构建指纹 %r（%d 字节）⇒ 停在旧构建"
+                       % (name, INDEX_NAME, expected_fp, len(idx)))
     return out
 
 
 def fingerprint_of(expected_dir):
     """从本地构建的 index.html 里取指纹。取不到 ⇒ 构建器没写（那本身就是缺陷）。"""
-    p = os.path.join(expected_dir, "index.html")
+    p = os.path.join(expected_dir, INDEX_NAME)
     body = open(p, encoding="utf-8").read()
     marker = FINGERPRINT + " "
     i = body.find(marker)
@@ -99,9 +101,36 @@ def fingerprint_of(expected_dir):
     return body[i:j].strip()
 
 
-def selftest():
-    import tempfile
+def _mk_mock_fetcher(good, fp, cat_obj=None, index=None, raise_cat=False):
+    page = ("<html>" + fp + "</html>") if index is None else index
 
+    def f(url):
+        if url.endswith(CATALOGUE_NAME):
+            if raise_cat:
+                raise urllib.error.URLError("down")
+            return json.dumps(cat_obj if cat_obj is not None else good).encode()
+        return page.encode()
+    return f
+
+
+def _probe_fp(content, expect):
+    import tempfile
+    d = tempfile.mkdtemp()
+    with open(os.path.join(d, INDEX_NAME), "w", encoding="utf-8") as fh:
+        fh.write(content)
+    return fingerprint_of(d) == expect
+
+
+def _ownership_routing_ok():
+    chans = [{"name": "mine", "owned": True}, {"name": "theirs", "owned": False}]
+    last, blocked = {}, {}
+    for c in chans:
+        name, owned = c["name"], bool(c.get("owned"))
+        (blocked if owned else last)[name] = ["P1 不可达"]
+    return set(blocked) == {"mine"} and set(last) == {"theirs"}
+
+
+def selftest():
     cases = []
 
     def case(label, fn):
@@ -110,62 +139,37 @@ def selftest():
         except Exception as e:                                  # noqa: BLE001
             cases.append((label, False, repr(e)))
 
-    GOOD = {"verified_at": "T1", "releases": [{}, {}, {}]}
-    FP = FINGERPRINT + " abc123"
-
-    def mk(cat_obj=None, index="<html>" + FP + "</html>", raise_cat=False):
-        def f(url):
-            if url.endswith("catalogue.json"):
-                if raise_cat:
-                    raise urllib.error.URLError("down")
-                return json.dumps(cat_obj if cat_obj is not None else GOOD).encode()
-            return index.encode()
-        return f
+    good = {"verified_at": "T1", "releases": [{}, {}, {}]}
+    fp = FINGERPRINT + " abc123"
+    ok_fetch = _mk_mock_fetcher(good, fp)
 
     case("正常：全部对齐 ⇒ 不报", lambda: check_channel(
-        "c", "https://x/", GOOD, "T1", 3, FP, mk()) == [])
+        "c", TEST_BASE_URL, "T1", 3, fp, ok_fetch) == [])
     case("★ P2 verified_at 旧 ⇒ 必报（本次事故的形状）",
          lambda: any("P2" in x for x in check_channel(
-             "c", "https://x/", GOOD, "T2-NEW", 3, FP, mk())))
+             "c", TEST_BASE_URL, "T2-NEW", 3, fp, ok_fetch)))
     case("★ P4 条数不符 ⇒ 必报",
          lambda: any("P4" in x for x in check_channel(
-             "c", "https://x/", GOOD, "T1", 16, FP, mk())))
+             "c", TEST_BASE_URL, "T1", 16, fp, ok_fetch)))
     case("★ P3 指纹缺失（旧构建）⇒ 必报",
          lambda: any("P3" in x for x in check_channel(
-             "c", "https://x/", GOOD, "T1", 3, FP,
-             mk(index="<html>old build</html>"))))
+             "c", TEST_BASE_URL, "T1", 3, fp,
+             _mk_mock_fetcher(good, fp, index="<html>old build</html>"))))
     case("★ P1 不可达 ⇒ 必须报，不许当跳过",
          lambda: any("P1" in x and "不可达" in x for x in check_channel(
-             "c", "https://x/", GOOD, "T1", 3, FP, mk(raise_cat=True))))
+             "c", TEST_BASE_URL, "T1", 3, fp, _mk_mock_fetcher(good, fp, raise_cat=True))))
     case("★ 空体（0 字节 catalogue）⇒ 必须报",
-         lambda: check_channel("c", "https://x/", GOOD, "T1", 3, FP,
+         lambda: check_channel("c", TEST_BASE_URL, "T1", 3, fp,
                                lambda u: b"") != [])
     case("★ 坏 JSON ⇒ 必须报",
          lambda: any("不是合法 JSON" in x for x in check_channel(
-             "c", "https://x/", GOOD, "T1", 3, FP, lambda u: b"{oops")))
-
-    # fingerprint_of
-    def fp_probe():
-        d = tempfile.mkdtemp()
-        open(os.path.join(d, "index.html"), "w").write("<p>" + FINGERPRINT + " deadbeef</p>")
-        return fingerprint_of(d) == FINGERPRINT + " deadbeef"
-    case("从 index.html 取指纹", fp_probe)
-
-    def fp_missing():
-        d = tempfile.mkdtemp()
-        open(os.path.join(d, "index.html"), "w").write("<p>no fp</p>")
-        return fingerprint_of(d) is None
-    case("★ 缺指纹 ⇒ None（构建器缺陷要能看见）", fp_missing)
-
-    # 归属分流：owned=false 的失败不进 blocked（不阻塞）
-    def ownership_routing():
-        chans = [{"name": "mine", "owned": True}, {"name": "theirs", "owned": False}]
-        last, blocked = {}, {}
-        for c in chans:
-            name, owned = c["name"], bool(c.get("owned"))
-            (blocked if owned else last)[name] = ["P1 不可达"]
-        return set(blocked) == {"mine"} and set(last) == {"theirs"}
-    case("★ 归属分流：外部通道失败进 last（不阻塞），我方进 blocked", ownership_routing)
+             "c", TEST_BASE_URL, "T1", 3, fp, lambda u: b"{oops")))
+    case("从 index.html 取指纹", lambda: _probe_fp(
+        "<p>" + FINGERPRINT + " deadbeef</p>", FINGERPRINT + " deadbeef"))
+    case("★ 缺指纹 ⇒ None（构建器缺陷要能看见）",
+         lambda: _probe_fp("<p>no fp</p>", None))
+    case("★ 归属分流：外部通道失败进 last（不阻塞），我方进 blocked",
+         _ownership_routing_ok)
 
     bad = 0
     for label, ok, err in cases:
@@ -176,28 +180,9 @@ def selftest():
     return 1 if bad else 0
 
 
-def main(argv):
-    if "--selftest" in argv:
-        return selftest()
-    if "--expected" not in argv or "--channels" not in argv:
-        print("用法：verify-channels.py --expected <dist> --channels <channels.json> "
-              "[--attempts N] [--wait S] | --selftest", file=sys.stderr)
-        return 2
-    exp_dir = argv[argv.index("--expected") + 1]
-    chan_path = argv[argv.index("--channels") + 1]
-    attempts = int(argv[argv.index("--attempts") + 1]) if "--attempts" in argv else 3
-    wait = float(argv[argv.index("--wait") + 1]) if "--wait" in argv else 5.0
-
-    cat = json.load(open(os.path.join(exp_dir, "catalogue.json"), encoding="utf-8"))
-    verified = cat.get("verified_at")
-    n = len(cat.get("releases") or [])
-    fp = fingerprint_of(exp_dir)
-    if fp is None:
-        print("FATAL: 本地构建的 index.html 里没有 %s 指纹 —— 构建器没写，"
-              "验收无从锚定" % FINGERPRINT, file=sys.stderr)
-        return 2
-
-    doc = json.load(open(chan_path, encoding="utf-8"))
+def _load_channels(chan_path):
+    with open(chan_path, encoding="utf-8") as fh:
+        doc = json.load(fh)
     # 归属：owned=true 的通道失败**阻塞发布**；外部通道失败只报告。
     # 理由（2026-11-02，CF 全 404 事故）：别人的通道挂了不该拦停我的产物上线，
     # 那会让问题叠加（我的新产物上不去，他们的通道还没人修）。
@@ -208,39 +193,72 @@ def main(argv):
         # 不互相检查。过滤后若无 owned，下面的零值守卫会 FATAL。
         chans_doc = [c for c in chans_doc
                      if only.lower() in (c.get("name", "") + " " + c.get("note", "")).lower()]
-    channels = [(c["name"], c["base"], bool(c.get("owned")))
-                for c in chans_doc]
-    # ★ 零值守卫（2026-11-04 撤掉 github-pages 后新增）：
-    #   没有任何 owned 通道 ⇒ 这个闸门再也阻塞不了任何东西。
-    #   「全部是外通道」不等于「没有我方责任」—— 它是判据失效。
-    if not any(o for _n, _b, o in channels):
-        print("FATAL: 通道清单里没有任何 owned=true 的通道 —— 验收永远不会阻塞发布。"
-              "至少要把一条我方负责的通道标 owned（例如 deploy 分支本身）。",
-              file=sys.stderr)
-        return 2
-    if not channels:
-        print("FATAL: channels.json 里没有通道 —— 零通道不是「全通过」", file=sys.stderr)
-        return 2
+    return [(c["name"], c["base"], bool(c.get("owned"))) for c in chans_doc]
 
-    print("本次产物：verified_at=%s 条数=%d 指纹=%s" % (verified, n, fp))
+
+def _run_attempts(channels, verified, n, fp, attempts, wait):
     last = {}
     for attempt in range(1, attempts + 1):
         last = {}
         blocked = {}
         for name, base, owned in channels:
-            probs = check_channel(name, base, cat, verified, n, fp)
+            probs = check_channel(name, base, verified, n, fp)
             if probs:
                 (blocked if owned else last)[name] = probs
         if not blocked:
-            if last:
-                for name, probs in sorted(last.items()):
-                    print("⚠ 外部通道 %s 未就绪（不阻塞发布）: %s"
-                          % (name, probs[0][:70]))
+            for name, probs in sorted(last.items()):
+                print("⚠ 外部通道 %s 未就绪（不阻塞发布）: %s"
+                      % (name, probs[0][:70]))
             print("全部 %d 个我方/已就绪通道都吃到了本次产物" % len(channels))
-            return 0
+            return 0, last
         if attempt < attempts:
             print("第 %d/%d 轮有通道未就绪，%.0fs 后重试…" % (attempt, attempts, wait))
             time.sleep(wait)
+    return 1, last
+
+
+def _parse_cli_args(argv):
+    if "--expected" not in argv or "--channels" not in argv:
+        return None
+    exp_dir = argv[argv.index("--expected") + 1]
+    chan_path = argv[argv.index("--channels") + 1]
+    attempts = int(argv[argv.index("--attempts") + 1]) if "--attempts" in argv else 3
+    wait = float(argv[argv.index("--wait") + 1]) if "--wait" in argv else 5.0
+    return exp_dir, chan_path, attempts, wait
+
+
+def main(argv):
+    if "--selftest" in argv:
+        return selftest()
+    parsed = _parse_cli_args(argv)
+    if parsed is None:
+        print("用法：verify-channels.py --expected <dist> --channels <channels.json> "
+              "[--attempts N] [--wait S] | --selftest", file=sys.stderr)
+        return 2
+    exp_dir, chan_path, attempts, wait = parsed
+
+    with open(os.path.join(exp_dir, CATALOGUE_NAME), encoding="utf-8") as fh:
+        cat = json.load(fh)
+    verified = cat.get("verified_at")
+    n = len(cat.get("releases") or [])
+    fp = fingerprint_of(exp_dir)
+    if fp is None:
+        print("FATAL: 本地构建的 %s 里没有 %s 指纹 —— 构建器没写，"
+              "验收无从锚定" % (INDEX_NAME, FINGERPRINT), file=sys.stderr)
+        return 2
+
+    channels = _load_channels(chan_path)
+    # ★ 零值守卫（2026-11-04 撤掉 github-pages 后新增）：
+    #   没有任何 owned 通道 ⇒ 这个闸门再也阻塞不了任何东西。
+    if not channels or not any(o for _n, _b, o in channels):
+        print("FATAL: channels.json 缺少有效的 owned=true 通道 —— 验收无法锚定",
+              file=sys.stderr)
+        return 2
+
+    print("本次产物：verified_at=%s 条数=%d 指纹=%s" % (verified, n, fp))
+    rc, last = _run_attempts(channels, verified, n, fp, attempts, wait)
+    if rc == 0:
+        return 0
 
     print("\n验收失败（%d 轮后仍有通道没吃到本次产物）：" % attempts, file=sys.stderr)
     for name, probs in sorted(last.items()):

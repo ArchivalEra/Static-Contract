@@ -118,7 +118,8 @@ async function serveRelease(pathname, request) {
 	let res;
 	try {
 		res = await fetch(upstream, { method: request.method, headers });
-	} catch (_) {
+	} catch (err) {
+		console.error("serveRelease upstream fetch failed:", err?.message || err);
 		return new Response("Release upstream unreachable", { status: 502 });
 	}
 	if (res.status === 404) return null;
@@ -144,11 +145,7 @@ async function serveRelease(pathname, request) {
 	});
 }
 
-/** 站点产物运行期回源。返回 null 表示「不该处理」，交给 404。 */
-async function serveSite(pathname, request) {
-	const to = dirRedirect(pathname);
-	if (to) return { redirect: to };
-
+function resolveSiteTarget(pathname) {
 	// 根 "/" → index.html；其余去掉前导斜杠即为产物内相对路径
 	const rel = pathname === "/" ? "index.html" : pathname.replace(/^\/+/, "");
 
@@ -159,19 +156,28 @@ async function serveSite(pathname, request) {
 	}
 
 	const lastSeg = rel.split("/").pop();
-	const hasExt = lastSeg.includes(".");
-	let ext = "";
-	if (!hasExt) {
+	if (!lastSeg.includes(".")) {
 		const bare = !rel.includes("/") && SITE_BARE_NAMES.has(rel);
 		if (!bare) {
 			// 无扩展名且不在白名单：多半是**目录**（缺尾斜杠），补斜杠让
 			// 浏览器把相对链接基准修正；若补完仍不存在，再进来就是 404。
 			return { redirect: rel.replace(/\/+$/, "") + "/" };
 		}
-	} else {
-		ext = "." + lastSeg.split(".").pop().toLowerCase();
-		if (!SITE_ALLOWED_EXT.has(ext)) return null;
+		return { rel, ext: "" };
 	}
+
+	const ext = "." + lastSeg.split(".").pop().toLowerCase();
+	return SITE_ALLOWED_EXT.has(ext) ? { rel, ext } : null;
+}
+
+/** 站点产物运行期回源。返回 null 表示「不该处理」，交给 404。 */
+async function serveSite(pathname, request) {
+	const to = dirRedirect(pathname);
+	if (to) return { redirect: to };
+
+	const target = resolveSiteTarget(pathname);
+	if (!target || target.redirect) return target;
+	const { rel, ext } = target;
 
 	const upstream = `${SITE_UPSTREAM}/${rel}`;
 	const headers = {};
@@ -182,7 +188,8 @@ async function serveSite(pathname, request) {
 	let res;
 	try {
 		res = await fetch(upstream, { headers });
-	} catch (_) {
+	} catch (err) {
+		console.error("serveSite upstream fetch failed:", err?.message || err);
 		return "upstream-error";
 	}
 	if (res.status === 404) return null;

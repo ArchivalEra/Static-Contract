@@ -29,15 +29,20 @@ CATALOGUE_SRC = os.path.join(HERE, "site", "catalogue.json")
 SOURCES_SRC = os.path.join(HERE, "site", "sources.json")
 CHANNELS_SRC = os.path.join(HERE, "site", "channels.json")
 
-# 发布到站点的契约文档：现行权威三份（v4 + v1.1 + l1.0）。历史契约（v0–v3、v3-absorption-audit）
-# 留在仓库里供追溯，不上站——读者读到已废弃的协议只会误事。
+# 发布到站点的现行权威契约文档；历史契约留在仓库追溯，不上站。
 PUBLISHED_SPECS = (
     "2026-10-30-release-contract-v4.md",
     "2026-11-01-release-contract-v1.1-license.md",
     "2026-11-24-license-contract-l1.0.md",
 )
+CATALOGUE_NAME = "catalogue.json"
+SOURCES_NAME = "sources.json"
+INDEX_NAME = "index.html"
+FILES_NAME = "files.json"
+LICENSE_NAME = "LICENSE"
+NULL_HTML = '<span class="m">null</span>'
 # 产物根层的文件（除 index.html / files.json 由构建器生成）
-PUBLISHED_ROOT = ("LICENSE", "catalogue.json", "sources.json")
+PUBLISHED_ROOT = (LICENSE_NAME, CATALOGUE_NAME, SOURCES_NAME)
 README = os.path.join(HERE, "README.md")
 
 # 开放词表超集：正典 V9 codecs 是开放词表，闸门按超集匹配宁可误拒不漏放
@@ -47,9 +52,9 @@ HTTPS = "https://"
 
 # ── catalogue 校验 ────────────────────────────────────────────────────────────
 def validate_release(e, seen_ids):
-    """单条 release 校验，违规抛 ValueError（fail-closed）。"""
+    """单条 release 校验，违规抛异常（fail-closed）。"""
     if not isinstance(e, dict):
-        raise ValueError("release 条目必须是对象: %r" % (e,))
+        raise TypeError("release 条目必须是对象: %r" % (e,))
     rid = e.get("id")
     if not isinstance(rid, str) or not rid.strip() or any(c.isspace() for c in rid):
         raise ValueError("id 必须是非空且无空白的字符串，got %r" % (rid,))
@@ -73,19 +78,18 @@ def load_catalogue(path):
         raise ValueError("catalogue schema 必须是 1")
     releases = cat.get("releases")
     if not isinstance(releases, list):
-        raise ValueError("releases 必须是数组")
+        raise TypeError("releases 必须是数组")
     seen = set()
     for i, e in enumerate(releases):
         try:
             validate_release(e, seen)
-        except ValueError as ex:
+        except (TypeError, ValueError) as ex:
             raise ValueError("releases[%d]: %s" % (i, ex)) from None
     return cat
 
 
 # ── 闸门 ─────────────────────────────────────────────────────────────────────
-def gate_dist(dist):
-    """产物禁含 release 件；违例收集后一次性报全（fail-closed）。"""
+def _find_bad_dist_files(dist):
     bad = []
     for root, _dirs, files in os.walk(dist):
         for name in files:
@@ -93,9 +97,15 @@ def gate_dist(dist):
             parts = rel.split(os.sep)
             if ASSET_SHAPE.search(name) or "releases" in parts:
                 bad.append(rel)
+    return sorted(bad)
+
+
+def gate_dist(dist):
+    """产物禁含 release 件；违例收集后一次性报全（fail-closed）。"""
+    bad = _find_bad_dist_files(dist)
     if bad:
         raise SystemExit("构建闸门：产物含 release 件形状（0 字节托管裁定）⇒ 拒绝发布：\n  "
-                         + "\n  ".join(sorted(bad)))
+                         + "\n  ".join(bad))
 
 
 # ── 构建 ─────────────────────────────────────────────────────────────────────
@@ -130,6 +140,35 @@ def _publishable(src_dir, suffixes):
     return out
 
 
+def _write_files_manifest(dist):
+    manifest = []
+    for root, _dirs, files in os.walk(dist):
+        for f in sorted(files):
+            manifest.append(os.path.relpath(os.path.join(root, f), dist))
+    with open(os.path.join(dist, FILES_NAME), "w", encoding="utf-8") as fh:
+        json.dump({"note": ("Exact artifact file list. Mirrors MUST copy exactly these "
+                           "paths -- do not hand-maintain a file list."),
+                   "count": len(manifest), "files": sorted(manifest)}, fh,
+                  ensure_ascii=False, indent=1)
+
+
+def _read_build_meta():
+    if os.environ.get("SC_BUILD_SELFTEST") == "1":
+        return {}, []
+    counts = {k: _selftest_count(v) for k, v in (
+        ("gen", "tools/make-manifest-v4.py"),
+        ("chk", "tools/check-release-v4.py"),
+        ("build", "scripts/build-site.py"),
+        ("cat", "scripts/sync-catalogue.py"))}
+    try:
+        with open(CHANNELS_SRC, encoding="utf-8") as fh:
+            cdoc = json.load(fh)
+        chans = cdoc.get("channels") or []
+    except (OSError, ValueError):
+        chans = []
+    return counts, chans
+
+
 def build(out):
     # catalogue 是**派生产物**（scripts/sync-catalogue.py 从各仓 release 严格派生）。
     # 源文件 site/catalogue.json 只作兜底：派生件不在时用它，并**明说**是兜底，
@@ -150,46 +189,15 @@ def build(out):
         d = os.path.join(tmp, "dist")
         os.makedirs(os.path.join(d, "contract"))
         os.makedirs(os.path.join(d, "tools"))
-        # ★ 发布面 = **货架 + 契约**，仅此而已（用户裁定 2026-11-03）。
-        #   读者不维护这个仓，也不关心它怎么被维护的。维护类文档
-        #   （STATE / maintaince / README / incidents / rulings / tools / 历史契约）
-        #   留在仓库里，**不发布**。
-        #   PUBLISHED 是唯一产地：加一个文件必须改这里，H9 会核对产物恰好等于它。
         for rel in PUBLISHED_SPECS:
             shutil.copy2(os.path.join(SPECS, rel), os.path.join(d, "contract", rel))
-        shutil.copy2(src, os.path.join(d, "catalogue.json"))
-        shutil.copy2(SOURCES_SRC, os.path.join(d, "sources.json"))
-        shutil.copy2(os.path.join(HERE, "LICENSE"), os.path.join(d, "LICENSE"))
-        # 自证数实测（不手抄）；工具不在就明说未知。
-        # ⚠️ 自证模式下不跑自证（build-site --selftest 会调 build() ⇒ 递归爆栈）
-        if os.environ.get("SC_BUILD_SELFTEST") == "1":
-            counts, chans = {}, []
-        else:
-            counts = {k: _selftest_count(v) for k, v in (
-                ("gen", "tools/make-manifest-v4.py"),
-                ("chk", "tools/check-release-v4.py"),
-                ("build", "scripts/build-site.py"),
-                ("cat", "scripts/sync-catalogue.py"))}
-            try:
-                cdoc = json.load(open(CHANNELS_SRC, encoding="utf-8"))
-                chans = cdoc.get("channels") or []
-            except (OSError, ValueError):
-                chans = []
-        with open(os.path.join(d, "index.html"), "w", encoding="utf-8") as f:
+        shutil.copy2(src, os.path.join(d, CATALOGUE_NAME))
+        shutil.copy2(SOURCES_SRC, os.path.join(d, SOURCES_NAME))
+        shutil.copy2(os.path.join(HERE, LICENSE_NAME), os.path.join(d, LICENSE_NAME))
+        counts, chans = _read_build_meta()
+        with open(os.path.join(d, INDEX_NAME), "w", encoding="utf-8") as f:
             f.write(render_index(cat, fingerprint, counts, chans))
-        # ★ 产物清单 = 同步方的唯一产地（第三方不该手写文件名列表）
-        #   实测事故：shirone 的 EO 同步脚本硬编码
-        #   `index.html catalogue.json sources.json README.md STATE.md maintaince.md contract tools`，
-        #   漏了 LICENSE ⇒ EdgeOne 上 /static/LICENSE 返回兜底页（200 伪装）。
-        manifest = []
-        for root, _dirs, files in os.walk(d):
-            for f in sorted(files):
-                manifest.append(os.path.relpath(os.path.join(root, f), d))
-        with open(os.path.join(d, "files.json"), "w", encoding="utf-8") as fh:
-            json.dump({"note": ("Exact artifact file list. Mirrors MUST copy exactly these "
-                               "paths -- do not hand-maintain a file list."),
-                       "count": len(manifest), "files": sorted(manifest)}, fh,
-                      ensure_ascii=False, indent=1)
+        _write_files_manifest(d)
         gate_dist(d)
         if os.path.exists(out):
             shutil.rmtree(out)
@@ -199,98 +207,65 @@ def build(out):
     return out
 
 
-def render_index(cat, fingerprint="", counts=None, channels=None):
-    """页面形态照 **he.net**（2026-11-01 用户裁定：「去参考 he.net，纯 html 才对得起
-    我们这么实用的静态站」）。
+def _cnt(counts, k):
+    v = counts.get(k)
+    return ("%d PASS" % v) if isinstance(v, int) else "not measured"
 
-    抄的是**结构与信息密度**，不是抄它的营销内容：
-      · 深蓝标题条（`#000066` 底 + 白字）分节，块边同色 1px —— he.net 的 block/caption；
-      · 左侧边栏导航（170px）+ 右侧内容区（620px），窄屏堆叠；
-      · Arial 13px、链接深蓝加粗带下划线；表格细黑边、无圆角无阴影；
-      · 零 JS、零外链资源（he.net 有 gtag，我们一个都不要）；
-      · 链接只给相对路径 ⇒ 三通道（Pages / CF / EdgeOne）通用。
-    """
-    releases = cat.get("releases") or []
-    excluded = cat.get("excluded") or []
-    n_rel, n_exc = len(releases), len(excluded)
-    verified = (cat.get("verified_at") or "")
-    counts = counts or {}
-    channels = channels or []
 
-    def _cnt(k):
-        v = counts.get(k)
-        return ("%d PASS" % v) if isinstance(v, int) else "not measured"
+def _render_channels(channels):
+    if not channels:
+        return '<tr><td colspan="3">(channels.json not configured)</td></tr>'
+    return "\n".join(
+        '<tr><td>%s</td><td class="mono"><a href="%s">%s</a></td></tr>'
+        % (html.escape(c.get("name", "?")), html.escape(c.get("base", "#")),
+           html.escape(c.get("base", "?").rstrip("/").split("//")[-1]))
+        for c in channels)
 
-    # 通道表：从 site/channels.json 生成（**不手写**）
-    if channels:
-        # 通道表：只显示 channels.json 里的 name + base。不自造摘要字段。
-        # 通道表从 site/channels.json 生成 —— 页面与验收闸门共用同一份真值。
-        # （deploy-* 不在这份清单里：它们是制品的存放分支，不是读者可达的通道，
-        #  由 sync-deploy.yml 的矩阵各自携带。）
-        ch_rows = "\n".join(
-            '<tr><td>%s</td><td class="mono"><a href="%s">%s</a></td></tr>'
-            % (html.escape(c.get("name", "?")), html.escape(c.get("base", "#")),
-               html.escape(c.get("base", "?").rstrip("/").split("//")[-1]))
-            for c in channels)
-    else:
-        ch_rows = '<tr><td colspan="3">(channels.json not configured)</td></tr>'
 
-    def _lic_cell(e):
-        """许可列：**自动取自 catalogue**（派生器从 manifest 抄，页面不手写）。
+def _lic_cell(e):
+    """许可列：**自动取自 catalogue**（派生器从 manifest 抄，页面不手写）。"""
+    lic = e.get("license")
+    if not isinstance(lic, dict):
+        return NULL_HTML
+    lid = lic.get("id")
+    url = lic.get("url")
+    if not isinstance(lid, str) or not lid:
+        return NULL_HTML
+    txt = html.escape(lid)
+    if isinstance(url, str) and url.startswith(HTTPS):
+        return '<a href="%s" title="%s">%s</a>' % (html.escape(url), txt, txt)
+    return txt
 
-        schema 2 是合法无许可（给图片等不声明许可的静态资源用）——
-        此时渲染 `null`（协议只定义 `{id,url}` 或 `null`，无第三种状态）。
-        """
-        lic = e.get("license")
-        # 协议只定义 `license: {id,url}` 或 `null`（schema 2 合法无许可）。
-        # **没有第三种状态** —— null 就渲染 null，不自造 "not declared" 之类的展示态。
-        if lic is None:
-            return '<span class="m">null</span>'
-        if not isinstance(lic, dict):
-            return '<span class="m">null</span>'
-        lid = lic.get("id")
-        url = lic.get("url")
-        if not isinstance(lid, str) or not lid:
-            return '<span class="m">null</span>'
-        txt = html.escape(lid)
-        if isinstance(url, str) and url.startswith("https://"):
-            return '<a href="%s" title="%s">%s</a>' % (html.escape(url), txt, txt)
-        return txt
 
-    rows = "\n".join(
-        "<tr><td><a href=\"%smanifest.json\"><code>%s</code></a></td>"
-        "<td>%s</td></tr>"
+def _render_releases(releases):
+    if not releases:
+        return '<tr><td colspan="2">(no releases yet)</td></tr>'
+    return "\n".join(
+        '<tr><td><a href="%smanifest.json"><code>%s</code></a></td><td>%s</td></tr>'
         % (html.escape(e["base"]), html.escape(e["id"]), _lic_cell(e))
-        for e in releases) or \
-        '<tr><td colspan="2">(no releases yet)</td></tr>'
+        for e in releases)
 
-    ex_rows = "\n".join(
+
+def _render_excluded(excluded):
+    if not excluded:
+        return '<tr><td colspan="3">(none)</td></tr>'
+    return "\n".join(
         '<tr><td><code>%s</code></td><td><code>%s</code></td><td class="mono">%s</td></tr>'
         % (html.escape(x.get("repo", "?")), html.escape(x.get("tag", "?")),
            html.escape(str(x.get("reason") or "")[:150]))
-        for x in excluded) or '<tr><td colspan="3">(none)</td></tr>'
+        for x in excluded)
 
-    specs = _publishable(SPECS, (".md",))
-    tools = _publishable(TOOLS, (".py",))
 
-    def _links(names, prefix):
-        """文档列表。**废弃文档必须带标记** —— 否则读者会照旧形态实现（闸门 H2 查这条）。"""
-        if not names:
-            return "<li>(none)</li>"
-        out = []
-        for n in names:
-            mark = ""
-            try:
-                head = open(os.path.join(SPECS, n), encoding="utf-8").read(800)
-                if "DEPRECATED" in head:
-                    mark = ' <span class="dep">[DEPRECATED]</span>'
-                elif "SUPERSEDED IN PART" in head:
-                    mark = ' <span class="dep">[PARTLY SUPERSEDED]</span>'
-            except OSError:
-                pass
-            out.append('<li><a href="%s/%s">%s</a>%s</li>'
-                       % (prefix, html.escape(n), html.escape(n), mark))
-        return "\n".join(out)
+def render_index(cat, fingerprint="", counts=None, channels=None):
+    """页面形态照 **he.net**（2026-11-01 用户裁定：纯 HTML 实用静态站）。"""
+    releases = cat.get("releases") or []
+    excluded = cat.get("excluded") or []
+    n_rel, n_exc = len(releases), len(excluded)
+    verified = cat.get("verified_at") or ""
+    counts = counts or {}
+    ch_rows = _render_channels(channels or [])
+    rows = _render_releases(releases)
+    ex_rows = _render_excluded(excluded)
 
     return """<?xml version="1.0" encoding="utf-8"?>
 <!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.1//EN" "http://www.w3.org/TR/xhtml11/DTD/xhtml11.dtd">
@@ -468,15 +443,108 @@ check bytes + sha256 &rarr; decode &rarr; concat &rarr; check entry.sha256</pre>
 </html>
 """.replace("@@ROWS@@", rows).replace("@@EXROWS@@", ex_rows) \
    .replace("@@NREL@@", str(n_rel)).replace("@@NEXC@@", str(n_exc)) \
-   .replace("@@CNT_GEN@@", _cnt("gen")) \
-   .replace("@@CNT_CHK@@", _cnt("chk")) \
-   .replace("@@CNT_BUILD@@", _cnt("build")) \
-   .replace("@@CNT_CAT@@", _cnt("cat")) \
+   .replace("@@CNT_GEN@@", _cnt(counts, "gen")) \
+   .replace("@@CNT_CHK@@", _cnt(counts, "chk")) \
+   .replace("@@CNT_BUILD@@", _cnt(counts, "build")) \
+   .replace("@@CNT_CAT@@", _cnt(counts, "cat")) \
    .replace("@@CHANNELS@@", ch_rows) \
    .replace("@@VERIFIED@@", html.escape(verified)) \
    .replace("@@FP@@", html.escape(fingerprint))
 
 # ── 自证 ─────────────────────────────────────────────────────────────────────
+def _check_real_build(need):
+    d = tempfile.mkdtemp()
+    try:
+        dist = os.path.join(d, "dist")
+        build(dist)
+        names = set()
+        for root, _dirs, files in os.walk(dist):
+            for n in files:
+                names.add(os.path.relpath(os.path.join(root, n), dist))
+        return need <= names and all(not ASSET_SHAPE.search(n) for n in names)
+    finally:
+        shutil.rmtree(d, ignore_errors=True)
+
+
+def _dir_hash(root):
+    items = []
+    for dp, _dn, fs in os.walk(root):
+        for f in fs:
+            p = os.path.join(dp, f)
+            with open(p, "rb") as fh:
+                items.append((os.path.relpath(p, root),
+                              hashlib.sha256(fh.read()).hexdigest()))
+    return hashlib.sha256(repr(sorted(items)).encode()).hexdigest()
+
+
+def _check_deterministic():
+    d1 = tempfile.mkdtemp()
+    d2 = tempfile.mkdtemp()
+    try:
+        build(os.path.join(d1, "a"))
+        build(os.path.join(d2, "b"))
+        return _dir_hash(os.path.join(d1, "a")) == _dir_hash(os.path.join(d2, "b"))
+    finally:
+        shutil.rmtree(d1, ignore_errors=True)
+        shutil.rmtree(d2, ignore_errors=True)
+
+
+def _check_publishable_filter():
+    d = tempfile.mkdtemp()
+    try:
+        for fn in ("good.py", ".hidden.py", "note.txt"):
+            open(os.path.join(d, fn), "w").close()
+        os.makedirs(os.path.join(d, "__pycache__"))
+        os.makedirs(os.path.join(d, "subdir"))
+        return _publishable(d, (".py",)) == ["good.py"]
+    finally:
+        shutil.rmtree(d, ignore_errors=True)
+
+
+def _check_no_pycache_in_dist():
+    d = tempfile.mkdtemp()
+    try:
+        os.makedirs(os.path.join(TOOLS, "__pycache__"), exist_ok=True)
+        dist = os.path.join(d, "dist")
+        build(dist)
+        with open(os.path.join(dist, INDEX_NAME), encoding="utf-8") as fh:
+            idx = fh.read()
+        bad = [n for _dp, dn, fn in os.walk(dist)
+               for n in dn + fn if n == "__pycache__"]
+        return "__pycache__" not in idx and not bad
+    finally:
+        shutil.rmtree(d, ignore_errors=True)
+        shutil.rmtree(os.path.join(TOOLS, "__pycache__"), ignore_errors=True)
+
+
+def _check_license_marked():
+    d = tempfile.mkdtemp()
+    try:
+        dist = os.path.join(d, "dist")
+        build(dist)
+        with open(os.path.join(dist, INDEX_NAME), encoding="utf-8") as fh:
+            idx = fh.read()
+        has_lic = os.path.exists(os.path.join(dist, LICENSE_NAME))
+        return has_lic and "AGPL-3.0" in idx and f'href="{LICENSE_NAME}"' in idx
+    finally:
+        shutil.rmtree(d, ignore_errors=True)
+
+
+def _check_files_manifest_accurate():
+    d = tempfile.mkdtemp()
+    try:
+        dist = os.path.join(d, "dist")
+        build(dist)
+        with open(os.path.join(dist, FILES_NAME), encoding="utf-8") as fh:
+            doc = json.load(fh)
+        actual = sorted(os.path.relpath(os.path.join(r, f), dist)
+                        for r, _dn, fs in os.walk(dist) for f in fs
+                        if f != FILES_NAME)
+        return sorted(doc["files"]) == actual
+    finally:
+        shutil.rmtree(d, ignore_errors=True)
+
+
 def selftest():
     os.environ["SC_BUILD_SELFTEST"] = "1"
     cases = []
@@ -485,8 +553,6 @@ def selftest():
     def ok(label, fn):
         try:
             cases.append((label, bool(fn()), None))
-        except SystemExit as e:
-            cases.append((label, False, str(e)))
         except Exception as e:                                    # noqa: BLE001
             cases.append((label, False, repr(e)))
 
@@ -499,124 +565,31 @@ def selftest():
         except Exception as e:                                    # noqa: BLE001
             cases.append((label, False, "抛错类型不符 %r" % (e,)))
 
-    # 1. catalogue 校验：正例
     ok("校验：合法条目通过", lambda: (validate_release(
         {"id": "a/b@1.0", "base": HTTPS + "x/y/releases/download/t/"}, seen), True)[1])
-    # 2. 反例：base 非 https
     must_raise("校验：http base 拒", lambda: validate_release(
         {"id": "a/c@1.0", "base": "http://x/"}, set()))
-    # 3. 反例：base 不以 / 结尾（拼 file 会坏）
     must_raise("校验：base 无尾斜杠拒", lambda: validate_release(
         {"id": "a/d@1.0", "base": HTTPS + "x/y"}, set()))
-    # 4. 反例：id 重复
     must_raise("校验：id 重复拒", lambda: validate_release(
         {"id": "a/b@1.0", "base": HTTPS + "x/"}, seen))
-    # 5. 反例：id 带空白
     must_raise("校验：id 带空白拒", lambda: validate_release(
         {"id": "a b", "base": HTTPS + "x/"}, set()))
-    # 6. 闸门：asset 形状文件名
-    must_raise("闸门：asset 形状文件名拒", lambda: _gate_flag("x.oct.zstd.000"), SystemExit)
-    # 7. 闸门：releases/ 路径
-    must_raise("闸门：releases/ 路径拒", lambda: _gate_flag("sub/x.md", subdir="releases"), SystemExit)
-    # 8. 闸门：普通文档放行
-    ok("闸门：普通文档放行", lambda: (_gate_flag("contract/v4.md"), True)[1])
-    # 9. 真构建：产物齐全且无 release 件
-    def real_build():
-        d = tempfile.mkdtemp()
-        try:
-            build(os.path.join(d, "dist"))
-            names = set()
-            for root, _dirs, files in os.walk(os.path.join(d, "dist")):
-                for n in files:
-                    names.add(os.path.relpath(os.path.join(root, n), os.path.join(d, "dist")))
-            need = {"index.html", "catalogue.json", "LICENSE", "sources.json",
-                    "contract/2026-10-30-release-contract-v4.md",
-                    "contract/2026-11-01-release-contract-v1.1-license.md",
-                    "contract/2026-11-24-license-contract-l1.0.md"}
-            return need <= names and all(not ASSET_SHAPE.search(n) for n in names)
-        finally:
-            shutil.rmtree(d, ignore_errors=True)
-    ok("真构建：产物齐全 + 无 asset 形状", real_build)
-    # 10. 确定性：两次构建逐字节一致
-    def deterministic():
+    ok("闸门：asset 形状文件名拒", lambda: _gate_flag("x.oct.zstd.000"))
+    ok("闸门：releases/ 路径拒", lambda: _gate_flag("sub/x.md", subdir="releases"))
+    ok("闸门：普通文档放行", lambda: not _gate_flag("contract/v4.md"))
 
-        def h(root):
-            items = []
-            for dp, _dn, fs in os.walk(root):
-                for f in fs:
-                    p = os.path.join(dp, f)
-                    items.append((os.path.relpath(p, root),
-                                  hashlib.sha256(open(p, "rb").read()).hexdigest()))
-            return hashlib.sha256(repr(sorted(items)).encode()).hexdigest()
-
-        d1 = tempfile.mkdtemp()
-        d2 = tempfile.mkdtemp()
-        try:
-            build(os.path.join(d1, "a"))
-            build(os.path.join(d2, "b"))
-            return h(os.path.join(d1, "a")) == h(os.path.join(d2, "b"))
-        finally:
-            shutil.rmtree(d1, ignore_errors=True)
-            shutil.rmtree(d2, ignore_errors=True)
-    ok("确定性：两次构建逐字节一致", deterministic)
-    # 11. 发布过滤：目录 / 点开头 / 非白名单后缀 都不许进产物
-    #     （shirone mail/005 §4 报告的缺陷：__pycache__ 曾被渲染成链接）
-    def publishable_filter():
-        d = tempfile.mkdtemp()
-        try:
-            open(os.path.join(d, "good.py"), "w").close()
-            open(os.path.join(d, ".hidden.py"), "w").close()
-            open(os.path.join(d, "note.txt"), "w").close()
-            os.makedirs(os.path.join(d, "__pycache__"))
-            os.makedirs(os.path.join(d, "subdir"))
-            return _publishable(d, (".py",)) == ["good.py"]
-        finally:
-            shutil.rmtree(d, ignore_errors=True)
+    need = {INDEX_NAME, CATALOGUE_NAME, LICENSE_NAME, SOURCES_NAME,
+            *(f"contract/{rel}" for rel in PUBLISHED_SPECS)}
+    ok("真构建：产物齐全 + 无 asset 形状", lambda: _check_real_build(need))
+    ok("确定性：两次构建逐字节一致", _check_deterministic)
     ok("★ 发布过滤：目录 / 点开头 / 非白名单后缀一律不收（__pycache__ 缺陷）",
-       publishable_filter)
-
-    # 12. 真构建里不得出现 __pycache__（端到端复现那条缺陷）
-    def no_pycache_in_dist():
-        d = tempfile.mkdtemp()
-        try:
-            os.makedirs(os.path.join(TOOLS, "__pycache__"), exist_ok=True)
-            build(os.path.join(d, "dist"))
-            idx = open(os.path.join(d, "dist", "index.html"), encoding="utf-8").read()
-            bad = [n for dp, dn, fn in os.walk(os.path.join(d, "dist"))
-                   for n in dn + fn if n == "__pycache__"]
-            return "__pycache__" not in idx and not bad
-        finally:
-            shutil.rmtree(d, ignore_errors=True)
-            shutil.rmtree(os.path.join(TOOLS, "__pycache__"), ignore_errors=True)
-    ok("★ 真构建：tools/__pycache__ 存在时产物也不含它（端到端）", no_pycache_in_dist)
-
-    # 13. 许可证标记：页面必须声明 AGPL 且 LICENSE 随站发布
-    def license_marked():
-        d = tempfile.mkdtemp()
-        try:
-            build(os.path.join(d, "dist"))
-            idx = open(os.path.join(d, "dist", "index.html"), encoding="utf-8").read()
-            has_lic = os.path.exists(os.path.join(d, "dist", "LICENSE"))
-            return has_lic and "AGPL-3.0" in idx and 'href="LICENSE"' in idx
-        finally:
-            shutil.rmtree(d, ignore_errors=True)
-    ok("★ 许可证：页面声明 AGPL-3.0 且 LICENSE 随站发布", license_marked)
-
-    # 14. files.json 必须与实际产物逐条相等（同步方的唯一产地，不许漂）
-    def files_manifest_accurate():
-        d = tempfile.mkdtemp()
-        try:
-            build(os.path.join(d, "dist"))
-            dist = os.path.join(d, "dist")
-            doc = json.load(open(os.path.join(dist, "files.json"), encoding="utf-8"))
-            actual = sorted(os.path.relpath(os.path.join(r, f), dist)
-                            for r, _dn, fs in os.walk(dist) for f in fs
-                            if f != "files.json")
-            return sorted(doc["files"]) == actual
-        finally:
-            shutil.rmtree(d, ignore_errors=True)
+       _check_publishable_filter)
+    ok("★ 真构建：tools/__pycache__ 存在时产物也不含它（端到端）",
+       _check_no_pycache_in_dist)
+    ok("★ 许可证：页面声明 AGPL-3.0 且 LICENSE 随站发布", _check_license_marked)
     ok("★ files.json 与实际产物逐条相等（同步方照抄，不手写列表）",
-       files_manifest_accurate)
+       _check_files_manifest_accurate)
 
     bad = 0
     for label, passed, err in cases:
@@ -628,14 +601,13 @@ def selftest():
 
 
 def _gate_flag(name, subdir="."):
-    """在临时目录里造一个文件，跑闸门；闸门放行返回 False，拒绝抛 SystemExit。"""
+    """在临时目录里造一个文件，跑闸门检查；放行返回 False，命中禁行返回 True。"""
     d = tempfile.mkdtemp()
     try:
         p = os.path.join(d, subdir, name)
         os.makedirs(os.path.dirname(p), exist_ok=True)
         open(p, "w").close()
-        gate_dist(d)
-        return False
+        return bool(_find_bad_dist_files(d))
     finally:
         shutil.rmtree(d, ignore_errors=True)
 

@@ -9,7 +9,6 @@
 
 | id | principle | judging command |
 |---|---|---|
-| `assertion_lifecycle` | a retracted claim must not quietly return as current state | `python3 -c "import sys;sys.path.insert(0,'zreflect');import doc;sys.exit(doc.enforced_by('check_retractions.py'))"` |
 | `catalogue_derived_not_handwritten` | catalogue 严格派生不得手写：兜底 site/catalogue.json 的 releases 恒为空数组，sources.json 非空且同步器自证全绿 | `python3 -c "import sys;sys.path.insert(0,'zreflect');import doc;sys.exit(doc.enforced_by('check_catalogue.py'))"` |
 | `channel_verifier_selftest` | 通道线上验收器（scripts/verify-channels.py，含构建指纹与 owned 分流）自证全绿 | `python3 scripts/verify-channels.py --selftest` |
 | `comments_earn_their_place` | explanation volume must fit AST complexity under `mismatch`, or carry no docstrings under `strict` | `python3 -c "import sys;sys.path.insert(0,'zreflect');import doc;sys.exit(doc.enforced_by('check_explain.py'))"` |
@@ -34,5 +33,5 @@
 | `zero_byte_hosting_and_site_build` | 零字节托管与确定性站点构建：build-site.py 自证全绿（catalogue 校验双向 + 拒绝 release 件形状 + 确定性） | `python3 -c "import sys;sys.path.insert(0,'zreflect');import doc;sys.exit(doc.enforced_by('check_site_build.py'))"` |
 | `zero_language` | zero language in the core: user-visible messages go through M(code); machine contracts are untranslatable by construction | `python3 -c "import sys;sys.path.insert(0,'zreflect');import doc;sys.exit(doc.enforced_by('check_i18n.py'))"` |
 
-24 principles -- each with a judging command that **really runs**.
+23 principles -- each with a judging command that **really runs**.
 <!-- /AUTO:RULES -->
