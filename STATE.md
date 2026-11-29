@@ -10,18 +10,19 @@
 
 | key | value | measured at | replay cmd |
 |---|---|---|---|
-| `catalogue_releases` | **0** | 2026-11-29T18:26:20+0800 | `python3 -c "import json;print(len(json.load(open('site/catalogue.json'))['releases']))"` |
-| `core_seal` | `032c2498c68ef920...` | 2026-11-29T18:26:20+0800 | `python3 zreflect/registry.py --verify-seal` |
-| `retractions_count` | **8** | 2026-11-29T18:26:20+0800 | `python3 -c "import json;print(len(json.load(open('retractions.json'))['retractions']))"` |
-| `site_build_selftest_pass` | **14** | 2026-11-29T18:26:18+0800 | `python3 scripts/build-site.py --selftest 2>/dev/null | grep -c '^PASS'` |
-| `specs_md` | **8** | 2026-11-29T18:26:17+0800 | `ls specs/*.md | wc -l` |
-| `sync_catalogue_selftest_pass` | **21** | 2026-11-29T18:26:20+0800 | `python3 scripts/sync-catalogue.py --selftest 2>/dev/null | grep -c '^PASS'` |
-| `tool_check_license_selftest_pass` | **32** | 2026-11-29T18:26:18+0800 | `python3 tools/check-license-l1.py --selftest 2>/dev/null | grep -c '^PASS'` |
-| `tool_check_release_selftest_pass` | **37** | 2026-11-29T18:26:18+0800 | `python3 tools/check-release-v4.py --selftest 2>/dev/null | grep -c '^PASS'` |
-| `tool_manifest_selftest_pass` | **43** | 2026-11-29T18:26:18+0800 | `python3 tools/make-manifest-v4.py --selftest 2>/dev/null | grep -c '^PASS'` |
-| `verify_channels_selftest_pass` | **10** | 2026-11-29T18:26:20+0800 | `python3 scripts/verify-channels.py --selftest 2>/dev/null | grep -c '^PASS'` |
+| `catalogue_releases` | **0** | 2026-11-29T18:40:03+0800 | `python3 -c "import json;print(len(json.load(open('site/catalogue.json'))['releases']))"` |
+| `core_seal` | `032c2498c68ef920...` | 2026-11-29T18:40:03+0800 | `python3 zreflect/registry.py --verify-seal` |
+| `retractions_count` | **8** | 2026-11-29T18:40:03+0800 | `python3 -c "import json;print(len(json.load(open('retractions.json'))['retractions']))"` |
+| `site_build_selftest_pass` | **14** | 2026-11-29T18:40:01+0800 | `python3 scripts/build-site.py --selftest 2>/dev/null | grep -c '^PASS'` |
+| `specs_md` | **9** | 2026-11-29T18:39:59+0800 | `ls specs/*.md | wc -l` |
+| `sync_catalogue_selftest_pass` | **21** | 2026-11-29T18:40:03+0800 | `python3 scripts/sync-catalogue.py --selftest 2>/dev/null | grep -c '^PASS'` |
+| `tool_check_license_selftest_pass` | **32** | 2026-11-29T18:40:01+0800 | `python3 tools/check-license-l1.py --selftest 2>/dev/null | grep -c '^PASS'` |
+| `tool_check_release_selftest_pass` | **37** | 2026-11-29T18:40:01+0800 | `python3 tools/check-release-v4.py --selftest 2>/dev/null | grep -c '^PASS'` |
+| `tool_check_release_v1_2_selftest_pass` | **25** | 2026-11-29T18:40:01+0800 | `python3 tools/check-release-v1.2.py --selftest 2>/dev/null | grep -c '^PASS'` |
+| `tool_manifest_selftest_pass` | **43** | 2026-11-29T18:40:01+0800 | `python3 tools/make-manifest-v4.py --selftest 2>/dev/null | grep -c '^PASS'` |
+| `verify_channels_selftest_pass` | **10** | 2026-11-29T18:40:03+0800 | `python3 scripts/verify-channels.py --selftest 2>/dev/null | grep -c '^PASS'` |
 
-10 facts.
+11 facts.
 <!-- /AUTO:FACTS -->
 
 <!-- AUTO:GATES -->

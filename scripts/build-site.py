@@ -34,6 +34,7 @@ PUBLISHED_SPECS = (
     "2026-10-30-release-contract-v4.md",
     "2026-11-01-release-contract-v1.1-license.md",
     "2026-11-24-license-contract-l1.0.md",
+    "2026-11-29-release-contract-v1.2.md",
 )
 CATALOGUE_NAME = "catalogue.json"
 SOURCES_NAME = "sources.json"
@@ -337,6 +338,7 @@ pre { font-family:monospace; background:#f4f4f8; border:1px solid #999;
         <li><a href="contract/2026-10-30-release-contract-v4.md">v4 &mdash; V1&ndash;V10</a></li>
         <li><a href="contract/2026-11-01-release-contract-v1.1-license.md">v1.1 &mdash; V11</a></li>
         <li><a href="contract/2026-11-24-license-contract-l1.0.md">l1.0 &mdash; L1&ndash;L5</a></li>
+        <li><a href="contract/2026-11-29-release-contract-v1.2.md">v1.2 &mdash; R1&ndash;R6</a></li>
       </ul></div>
     </div>
     <div class="block">
@@ -383,7 +385,7 @@ pre { font-family:monospace; background:#f4f4f8; border:1px solid #999;
     <div class="block">
       <div class="caption"><a name="docs" style="color:#fff">Contract</a></div>
       <div class="content">
-        <p><b>Three documents.</b>
+        <p><b>Four documents.</b>
            <a href="contract/2026-10-30-release-contract-v4.md">v4</a> defines the
            manifest structure and invariants V1&ndash;V10.
            <a href="contract/2026-11-01-release-contract-v1.1-license.md">v1.1</a> defines
@@ -391,6 +393,10 @@ pre { font-family:monospace; background:#f4f4f8; border:1px solid #999;
            <a href="contract/2026-11-24-license-contract-l1.0.md">l1.0</a> defines the
            standalone <code>rights.json</code> &amp; co-distributed certificate protocol (L1&ndash;L5)
            for static directory distributions.
+           <a href="contract/2026-11-29-release-contract-v1.2.md">v1.2</a> defines the
+           un-chunked standard GitHub Release single-file + <code>SHA256SUMS.txt</code> +
+           <code>l1.0</code> <code>rights.json</code> contract (R1&ndash;R6), delegating download
+           acceleration to consumer-side mirrors.
            Earlier drafts are superseded and are not published here.
            <b>Not declared stable.</b></p>
       </div>

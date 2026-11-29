@@ -4,10 +4,10 @@
   "local_scripts": {
     "reflect-local/check_catalogue.py": "8ede2b8a579c4ea27adabf9d2dea43ba80b7cefa7640b7af84d892909d49ad7a",
     "reflect-local/check_site_build.py": "1e48f6aa1483e1b0541e88c8ee627aa2639b84b057d57e18f90ed1cd8e1b6c71",
-    "reflect-local/check_site_lang.py": "95af1b5cb954844d2718f656be9fb77a429db60c25733222b16f2fd3750babb9",
+    "reflect-local/check_site_lang.py": "3f724c5fb985848ca986db93a4a629d2a33387e47c4f3172e251965adf8e20af",
     "reflect-local/hook.py": "0c0b7e7d8dd7eec0e493ce2823dfe262e67170009ef8f52d55530f44a949a87c",
-    "reflect-local/measure_static_contract.py": "ca2561149cf67485a7b1d959d5a884ce1c450f73544cde2c94030bca8fab2007",
-    "reflect-local/principles.json": "cea103480d437b2bcf053c0cedea096da842edcac17f4d205414f87f464508fd"
+    "reflect-local/measure_static_contract.py": "c33eb4eea3c2b6e6f5fed770ae98f73ba520b86c3cc183992fbad71d4d5828af",
+    "reflect-local/principles.json": "ccaee1f4e6d9009d2034759a67a4590d324666487ae933537f3aa591cb0ede7e"
   },
   "lock_core": true,
   "off_gates": [
@@ -25,7 +25,7 @@
   },
   "principles": {
     "no_principles": false,
-    "principles_md_sha256": "173b1ba464f347bd1cf4bfa0ac2d4a0af5c5cd8eb76c589f8a7ca2f87c8d9eae"
+    "principles_md_sha256": "fa298db1f131951d4a5478aab2cae32c0b2a66c7cb57e76bb96739b4de31ae68"
   },
   "questions": {
     "questions/05-zstd-vs-gzip-on-edgeone.md": {
@@ -38,6 +38,12 @@
       "body_sha256": "21f80175a694adb5796e08d65c35543bdeb65ebc08a916d23a9bbdfce9d24d38",
       "settling": "`python3 tools/check-license-l1.py --selftest` -- rc=0 => l1.0 独立契约规范与校验器自证全绿，待用户确认定稿后转为 resolved；rc!=0 => 契约校验自证未通过",
       "sha256": "8a229eb031bf3e809faaa9ed2a51ac4ab64c8a00e4c75fbd715a0bd98a2eeb6d",
+      "status": "ready-for-human"
+    },
+    "questions/07-release-contract-v1.2.md": {
+      "body_sha256": "0e8eb16e8676469d8f021fb644586f6f2a423079d872730807a05aa3096e204f",
+      "settling": "`python3 tools/check-release-v1.2.py --selftest` -- rc=0 => v1.2 无分片单文件发布契约规范与校验器自证全绿，待用户确认定稿后转为 resolved；rc!=0 => 契约校验自证未通过",
+      "sha256": "0c1fece036fb1abcfbf0123d33a49d68d57e2cf461fdbf322cf5a13b04123101",
       "status": "ready-for-human"
     }
   },

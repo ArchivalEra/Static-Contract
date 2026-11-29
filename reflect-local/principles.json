@@ -7,7 +7,7 @@
     },
     {
       "id": "site_english_and_surface",
-      "text": "站点全英文与 8 文件发布面白名单：HTML/公开目录/已发布 Markdown 零 CJK，废弃契约标 DEPRECATED，产物恰好等于白名单",
+      "text": "站点全英文与 9 文件发布面白名单：HTML/公开目录/已发布 Markdown 零 CJK，废弃契约标 DEPRECATED，产物恰好等于白名单",
       "cmd": "python3 -c \"import sys;sys.path.insert(0,'zreflect');import doc;sys.exit(doc.enforced_by('check_site_lang.py'))\""
     },
     {
@@ -17,8 +17,8 @@
     },
     {
       "id": "release_tools_selftest",
-      "text": "正典工具链（make-manifest-v4.py、check-release-v4.py 含 V1-V11 与 check-license-l1.py 含 L1-L5）自证全绿",
-      "cmd": "python3 -c \"import subprocess,sys;r1=subprocess.run([sys.executable,'tools/make-manifest-v4.py','--selftest']).returncode;r2=subprocess.run([sys.executable,'tools/check-release-v4.py','--selftest']).returncode;r3=subprocess.run([sys.executable,'tools/check-license-l1.py','--selftest']).returncode;sys.exit(1 if (r1 or r2 or r3) else 0)\""
+      "text": "正典工具链（make-manifest-v4.py、check-release-v4.py 含 V1-V11、check-license-l1.py 含 L1-L5 与 check-release-v1.2.py 含 R1-R6）自证全绿",
+      "cmd": "python3 -c \"import subprocess,sys;cmds=[[sys.executable,'tools/make-manifest-v4.py','--selftest'],[sys.executable,'tools/check-release-v4.py','--selftest'],[sys.executable,'tools/check-license-l1.py','--selftest'],[sys.executable,'tools/check-release-v1.2.py','--selftest']];sys.exit(1 if any(subprocess.run(c).returncode for c in cmds) else 0)\""
     },
     {
       "id": "channel_verifier_selftest",
