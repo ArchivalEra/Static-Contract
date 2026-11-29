@@ -1,5 +1,10 @@
 # Release Contract v4 · Final
 
+> ## DEPRECATED — historical archive, superseded by [`2026-11-29-release-contract-v2.md`](2026-11-29-release-contract-v2.md)
+>
+> Archived on 2026-11-29; do not implement new releases from it.
+
+
 > ## **SUPERSEDED IN PART** — V1–V10 remain in force; only the "schema: 2" clause has been replaced by v1.1 (schema: 3).
 >
 > Read V1–V10 in this document. The license field and the schema version are governed by V11 in

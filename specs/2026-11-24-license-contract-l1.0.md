@@ -1,5 +1,10 @@
 # License & Rights Distribution Contract l1.0
 
+> ## DEPRECATED — historical archive, superseded by [`2026-11-29-license-contract-l2.md`](2026-11-29-license-contract-l2.md)
+>
+> Archived on 2026-11-29; do not implement new releases from it.
+
+
 > **Status**: **Pilot / Authority Candidate** (2026-11-24), standalone manifest **`schema: "l1.0"`**.
 > Implementation: `tools/check-license-l1.py` (invariants L1-L5, fail-closed, zero network).
 > **Nothing counts as landed until the validator self-proves** (`python3 tools/check-license-l1.py --selftest`).

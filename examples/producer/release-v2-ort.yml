@@ -1,0 +1,74 @@
+# TEMPLATE — Producer CI Workflow for Contract v2 / License l2 + ORT
+#
+# Full 6-stage pipeline with zero manual human license guesswork and zero waivers:
+#   1. Assemble expanded patched source tree (`third_party/` + `patches/`)
+#   2. Run ORT (`analyze` + `scan` + `evaluate`) with Static-Contract's `.rules.kts`,
+#      `license-classifications.yml`, and repo `.ort.yml` / `resolutions.yml`
+#   3. Adapter emits compliance assets (`licenses.json` schema=l2 + LICENSE / notice files)
+#   4. 0.1s pure offline Python release gate (`tools/check-release-v2.py --base dist/`)
+#   5. Publish GitHub Immutable Release (`gh release create --immutable`)
+#   6. Static-Contract `scripts/sync-catalogue.py` verifies attestation.sigstore.json offline
+
+name: release-v2-ort-template
+
+# on:
+#   push:
+#     tags: ['v*']
+
+permissions:
+  contents: write
+  attestations: write
+  id-token: write
+
+jobs:
+  build-and-release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Fetch Static-Contract canon tools & ORT policies
+        run: git clone --depth 1 https://github.com/ArchivalEra/Static-Contract /tmp/contract
+
+      # 1. Build / assemble expanded patched source tree (third_party/ + patches/)
+      - name: Prepare expanded patched source tree & release payloads
+        run: |
+          echo "<PLACEHOLDER: apply patches/ onto third_party/ in src-expanded/ and build assets into dist/>"
+
+      # 2. ORT source + dependency compliance gate (Analyze -> Scan -> Evaluate, using repo .ort.yml / resolutions.yml)
+      - name: Run ORT Analyze + Scan + Evaluate
+        run: |
+          mkdir -p /tmp/ort-out
+          docker run --rm -u "$(id -u):$(id -g)" \
+            -v "$PWD/src-expanded:/work/src:ro" \
+            -v "/tmp/contract/tools/ort:/ort-config:ro" \
+            -v "/tmp/ort-out:/work/out" \
+            ghcr.io/oss-review-toolkit/ort:latest \
+            sh -c '
+              ort -P ort.severeIssueThreshold=HINT analyze -i /work/src -o /work/out/analyze -f JSON &&
+              ort -P ort.severeIssueThreshold=HINT scan -i /work/out/analyze/analyzer-result.json -o /work/out/scan -f JSON &&
+              ort -P ort.severeRuleViolationThreshold=HINT evaluate -i /work/out/scan/scan-result.json -o /work/out/eval -f JSON \
+                -r /ort-config/evaluator.rules.kts \
+                --license-classifications-file /ort-config/license-classifications.yml
+            '
+
+      # 3. Adapter: generate licenses.json (schema: "l2") from verified ORT output
+      - name: Generate compliance assets from ORT result
+        run: |
+          python3 /tmp/contract/tools/check-ort.py \
+            --emit-l2 /tmp/ort-out/eval/evaluation-result.json \
+            --license-url "https://spdx.org/licenses/AGPL-3.0-or-later.html" \
+            --local-license LICENSE \
+            --out dist/licenses.json
+
+      # 4. 0.1s pure offline pre-publish gate on staged dist/ (guards manual edits/bypass)
+      - name: Verify staged v2 release directory (R1-R4 + l2 L1-L8)
+        run: python3 /tmp/contract/tools/check-release-v2.py --base dist/
+
+      # 5. Publish GitHub Immutable Release (gh >= 2.102 generates release attestation automatically)
+      - name: Create Immutable Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "${GITHUB_REF_NAME}" dist/* --immutable --verify-tag

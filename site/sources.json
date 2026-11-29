@@ -1,22 +1,26 @@
 {
  "schema": 1,
- "_why": "订阅清单：**只记「哪些仓的 release 进 catalogue」**，不记 tag / base / sha —— 那些每次从 release 现读。加新仓是显式决定（低频），坏 release 由 G1–G7 自动挡（不需要枚举 tag）。",
+ "_why": "订阅清单：只记哪些仓的 Immutable Release 进 catalogue（contract: v2），不记 tag / base / sha —— 那些每次从 release 现读并按 R1-R5 离线验签。",
  "sources": [
   {
    "repo": "ArchivalEra/Octave-Extra-Content",
-   "kind": "forge"
+   "kind": "forge",
+   "contract": "v2"
   },
   {
    "repo": "ArchivalEra/LLVM-wasm",
-   "kind": "toolchain"
+   "kind": "toolchain",
+   "contract": "v2"
   },
   {
    "repo": "ArchivalEra/Octave-Full-Wasm",
-   "kind": "engine"
+   "kind": "engine",
+   "contract": "v2"
   },
   {
    "repo": "ArchivalEra/OpenModelica-Full-Wasm",
-   "kind": "engine"
+   "kind": "engine",
+   "contract": "v2"
   }
  ]
 }

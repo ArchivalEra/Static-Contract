@@ -14,14 +14,14 @@
 
 ## 跨仓分工边界（已与 Einfacht 对齐）
 
-- **Static-Contract（本仓）**：定义独立契约 **`l1.0`**（[2026-11-24-license-contract-l1.0.md](../specs/2026-11-24-license-contract-l1.0.md)）及其独立校验器 [check-license-l1.py](../tools/check-license-l1.py)（L1–L5，`--selftest` 全绿）；保持原有 `v1.1`（`schema: 3`）对 `v4` 分片发行的向后兼容。
-- **Einfacht（上游套件）**：反哺仓库无关的通用一致性闸门 `check_right.py`（仅提供 `declarations` 与 `copies` 两种通用原语，零硬编码 `l1.0`）。
+- **Static-Contract（本仓）**：历史草案 `l1.0`（[2026-11-24-license-contract-l1.0.md](../specs/2026-11-24-license-contract-l1.0.md)）已标 `DEPRECATED` 并由 `l2`（[2026-11-29-license-contract-l2.md](../specs/2026-11-29-license-contract-l2.md) + [check-license-l2.py](../tools/check-license-l2.py)）与 ORT 取代，原 `tools/check-license-l1.py` 已退役；原有 `v1.1`（`schema: 3`）归档留存。
+- **Einfacht（上游套件）**：反哺仓库无关的通用一致性闸门 `check_right.py`（仅提供 `declarations` 与 `copies` 两种通用原语，零硬编码契约版本）。
 - **isui.ren-heart（消费侧）**：本仓只发跨线程通知，不直接修改其仓库文件。
 
-**Settling:** `python3 tools/check-license-l1.py --selftest` -- rc=0 => l1.0 独立契约规范与校验器自证全绿，待用户确认定稿后转为 resolved；rc!=0 => 契约校验自证未通过
+**Settling:** `python3 tools/check-license-l2.py --selftest` -- rc=0 => 替代 l1.0 的 l2 校验器自证全绿；rc!=0 => 契约校验自证未通过
 
 ## 关联
 
 - [specs/2026-11-24-license-contract-l1.0.md](../specs/2026-11-24-license-contract-l1.0.md)
-- [tools/check-license-l1.py](../tools/check-license-l1.py)
-- [specs/2026-11-01-release-contract-v1.1-license.md](../specs/2026-11-01-release-contract-v1.1-license.md)
+- [specs/2026-11-29-license-contract-l2.md](../specs/2026-11-29-license-contract-l2.md)
+- [tools/check-license-l2.py](../tools/check-license-l2.py)

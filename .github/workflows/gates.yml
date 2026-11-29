@@ -32,14 +32,3 @@ jobs:
         run: |
           bash -n .kimi-code/hooks/einfacht-next.sh
           sh .kimi-code/hooks/selftest.sh
-      - uses: actions/setup-node@v4
-        with:
-          node-version: "26"
-          check-latest: true
-      - name: 参考客户端离线测试（examples/）
-        working-directory: examples
-        run: |
-          set -euo pipefail
-          npm install --no-save --silent tsx typescript @types/node
-          npx tsc --noEmit -p tsconfig.json
-          npx tsx --test test/*.test.ts

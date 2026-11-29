@@ -55,24 +55,19 @@ def measure():
 
     for key, tool, what in (
         (
-            "tool_manifest_selftest_pass",
-            "tools/make-manifest-v4.py",
-            "manifest generator selftest pass count (allowlist + v4 shape + boundaries)",
-        ),
-        (
-            "tool_check_release_selftest_pass",
-            "tools/check-release-v4.py",
-            "release validator selftest pass count (V1-V11)",
-        ),
-        (
             "tool_check_license_selftest_pass",
-            "tools/check-license-l1.py",
-            "standalone license contract l1.0/l1.1 validator selftest pass count (L1-L7)",
+            "tools/check-license-l2.py",
+            "license contract l2 validator selftest pass count (L1-L8 + OSADL + ORT classifications)",
         ),
         (
-            "tool_check_release_v1_2_selftest_pass",
-            "tools/check-release-v1.2.py",
-            "un-chunked release contract v1.2 validator selftest pass count (R1-R6)",
+            "tool_check_release_v2_selftest_pass",
+            "tools/check-release-v2.py",
+            "un-chunked Immutable Release contract v2 0.1s validator selftest pass count (R1-R4 + l2)",
+        ),
+        (
+            "tool_check_ort_selftest_pass",
+            "tools/check-ort.py",
+            "ORT CI policy + SPDX-2.2 bridge + l2 adapter selftest pass count",
         ),
         (
             "site_build_selftest_pass",
@@ -82,7 +77,7 @@ def measure():
         (
             "sync_catalogue_selftest_pass",
             "scripts/sync-catalogue.py",
-            "catalogue deriver selftest pass count (G1-G7)",
+            "catalogue deriver selftest pass count (v2 R1-R5 Sigstore/TSA)",
         ),
         (
             "verify_channels_selftest_pass",

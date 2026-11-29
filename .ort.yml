@@ -1,0 +1,33 @@
+# ORT repository configuration for Static-Contract
+# Excludes test suites, self-test fixtures, and reference license dictionaries
+# (so ORT/ScanCode does not false-positive on SPDX/OSADL rule tables themselves).
+---
+excludes:
+  paths:
+  - pattern: "tools/data/matrixseq.json"
+    reason: "DATA_FILE_OF_UNRELATED_PROJECT"
+    comment: "OSADL reference compatibility table data; not distributed software."
+  - pattern: "tools/data/spdx-*.json"
+    reason: "DATA_FILE_OF_UNRELATED_PROJECT"
+    comment: "Pinned SPDX license list vocabulary JSON datasets."
+  - pattern: "tools/ort/license-classifications.yml"
+    reason: "DATA_FILE_OF_UNRELATED_PROJECT"
+    comment: "Pinned ORT ScanCode-backed license classification table."
+  - pattern: "examples/test/**"
+    reason: "TEST_OF"
+    comment: "Offline TypeScript consumer reference client tests and fixtures."
+  - pattern: "tools/check-*.py"
+    reason: "TEST_OF"
+    comment: "Contract validators containing synthetic negative license test fixtures in --selftest."
+  - pattern: "specs/**"
+    reason: "DOCUMENTATION_OF"
+    comment: "Specification and historical draft markdown files naming incompatible license examples."
+  - pattern: "questions/**"
+    reason: "DOCUMENTATION_OF"
+    comment: "Internal open-question ledger."
+  - pattern: "zreflect/**"
+    reason: "BUILD_TOOL_OF"
+    comment: "Einfacht Trust v2 gate runner containing synthetic test fixtures."
+  - pattern: "reflect-local/**"
+    reason: "BUILD_TOOL_OF"
+    comment: "Repository-local gate checks containing synthetic self-test strings."

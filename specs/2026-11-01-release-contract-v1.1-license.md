@@ -1,5 +1,10 @@
 # Release Contract v1.1 · License Protocol (Final)
 
+> ## DEPRECATED — historical archive, superseded by [`2026-11-29-license-contract-l2.md`](2026-11-29-license-contract-l2.md)
+>
+> Archived on 2026-11-29; do not implement new releases from it.
+
+
 > **Status**: **Final** (2026-11-01), manifest `schema` raised to **3**.
 > **Split note (2026-11-24)**: For static artifact trees without a `v4` chunked manifest, the
 > standalone license & certificate protocol is split out as

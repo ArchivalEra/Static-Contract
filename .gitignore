@@ -17,6 +17,7 @@
 !invariants.json
 !retractions.json
 !ruff.toml
+!.ort.yml
 
 # ===== Einfacht Trust v2（zreflect/ 核心封签 + reflect-local/ 本仓扩展）=====
 !/zreflect/
@@ -29,26 +30,26 @@
 !/specs/zh-archive/*.md
 !/tools/
 !/tools/*.py
+!/tools/data/
+!/tools/data/NOTICE
+!/tools/data/*.json
+!/tools/ort/
+!/tools/ort/NOTICE
+!/tools/ort/*.yml
+!/tools/ort/*.kts
 !/questions/
 !/questions/*.md
 !/site/
 !/site/*.json
+!/site/*.jsonl
 /site/dist/
 /site/catalogue.live.json
 
 # ===== 参考客户端与生产者模板 =====
 !/examples/
 !/examples/*.py
-!/examples/*.ts
-!/examples/*.md
-!/examples/*.json
 !/examples/producer/
-!/examples/producer/*.md
 !/examples/producer/*.yml
-!/examples/test/
-!/examples/test/*.ts
-/examples/node_modules/
-/examples/package-lock.json
 
 # ===== 部署与门禁工作流 =====
 !/.github/

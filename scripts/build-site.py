@@ -31,11 +31,8 @@ CHANNELS_SRC = os.path.join(HERE, "site", "channels.json")
 
 # 发布到站点的现行权威契约文档；历史契约留在仓库追溯，不上站。
 PUBLISHED_SPECS = (
-    "2026-10-30-release-contract-v4.md",
-    "2026-11-01-release-contract-v1.1-license.md",
-    "2026-11-24-license-contract-l1.0.md",
-    "2026-11-29-license-contract-l1.1.md",
-    "2026-11-29-release-contract-v1.2.md",
+    "2026-11-29-license-contract-l2.md",
+    "2026-11-29-release-contract-v2.md",
 )
 CATALOGUE_NAME = "catalogue.json"
 SOURCES_NAME = "sources.json"
@@ -53,6 +50,33 @@ HTTPS = "https://"
 
 
 # ── catalogue 校验 ────────────────────────────────────────────────────────────
+_HEX40 = re.compile(r"^[0-9a-f]{40}$")
+
+
+def _validate_v2_fields(e):
+    if e.get("immutable") is not True:
+        raise ValueError("v2 条目必须设 immutable: true: %r" % (e.get("immutable"),))
+    csha = e.get("commitSha")
+    if not isinstance(csha, str) or not _HEX40.fullmatch(csha):
+        raise ValueError("v2 条目缺合法 40 位 commitSha: %r" % (csha,))
+    apath = e.get("attestationPath")
+    if (not isinstance(apath, str) or not apath.startswith("attestations/")
+            or not apath.endswith("/attestation.sigstore.json")
+            or ".." in apath.split("/") or "//" in apath):
+        raise ValueError("v2 条目 attestationPath 非法（须落 attestations/.../attestation.sigstore.json）: %r" % (apath,))
+
+
+def _validate_base_urls(e):
+    for key in ("base", "base_proxy"):
+        v = e.get(key)
+        if v is None:
+            if key == "base_proxy":
+                continue
+            raise ValueError("缺 base（客户端要用它拼 manifest URL）")
+        if not isinstance(v, str) or not v.startswith(HTTPS) or not v.endswith("/"):
+            raise ValueError("%s 必须 https:// 开头且以 / 结尾（客户端直接拼 file），got %r" % (key, v))
+
+
 def validate_release(e, seen_ids):
     """单条 release 校验，违规抛异常（fail-closed）。"""
     if not isinstance(e, dict):
@@ -63,14 +87,9 @@ def validate_release(e, seen_ids):
     if rid in seen_ids:
         raise ValueError("id 重复: %r" % rid)
     seen_ids.add(rid)
-    for key in ("base", "base_proxy"):
-        v = e.get(key)
-        if v is None:
-            if key == "base_proxy":
-                continue
-            raise ValueError("缺 base（客户端要用它拼 manifest URL）")
-        if not isinstance(v, str) or not v.startswith(HTTPS) or not v.endswith("/"):
-            raise ValueError("%s 必须 https:// 开头且以 / 结尾（客户端直接拼 file），got %r" % (key, v))
+    _validate_base_urls(e)
+    if e.get("contract") == "v2":
+        _validate_v2_fields(e)
 
 
 def load_catalogue(path):
@@ -158,8 +177,9 @@ def _read_build_meta():
     if os.environ.get("SC_BUILD_SELFTEST") == "1":
         return {}, []
     counts = {k: _selftest_count(v) for k, v in (
-        ("gen", "tools/make-manifest-v4.py"),
-        ("chk", "tools/check-release-v4.py"),
+        ("l2", "tools/check-license-l2.py"),
+        ("v2", "tools/check-release-v2.py"),
+        ("ort", "tools/check-ort.py"),
         ("build", "scripts/build-site.py"),
         ("cat", "scripts/sync-catalogue.py"))}
     try:
@@ -242,10 +262,15 @@ def _lic_cell(e):
 def _render_releases(releases):
     if not releases:
         return '<tr><td colspan="2">(no releases yet)</td></tr>'
-    return "\n".join(
-        '<tr><td><a href="%smanifest.json"><code>%s</code></a></td><td>%s</td></tr>'
-        % (html.escape(e["base"]), html.escape(e["id"]), _lic_cell(e))
-        for e in releases)
+    rows = []
+    for e in releases:
+        target = "licenses.json" if e.get("contract") == "v2" else "manifest.json"
+        seal = ' <span class="m">[attestation]</span>' if e.get("contract") == "v2" else ""
+        rows.append(
+            '<tr><td><a href="%s%s"><code>%s</code></a>%s</td><td>%s</td></tr>'
+            % (html.escape(e["base"]), target, html.escape(e["id"]), seal, _lic_cell(e))
+        )
+    return "\n".join(rows)
 
 
 def _render_excluded(excluded):
@@ -336,11 +361,8 @@ pre { font-family:monospace; background:#f4f4f8; border:1px solid #999;
     <div class="block">
       <div class="caption">Contract</div>
       <div class="content"><ul class="menu">
-        <li><a href="contract/2026-10-30-release-contract-v4.md">v4 &mdash; V1&ndash;V10</a></li>
-        <li><a href="contract/2026-11-01-release-contract-v1.1-license.md">v1.1 &mdash; V11</a></li>
-        <li><a href="contract/2026-11-24-license-contract-l1.0.md">l1.0 &mdash; L1&ndash;L5</a></li>
-        <li><a href="contract/2026-11-29-license-contract-l1.1.md">l1.1 &mdash; L1&ndash;L7</a></li>
-        <li><a href="contract/2026-11-29-release-contract-v1.2.md">v1.2 &mdash; R1&ndash;R6</a></li>
+        <li><a href="contract/2026-11-29-license-contract-l2.md">l2 &mdash; L1&ndash;L8</a></li>
+        <li><a href="contract/2026-11-29-release-contract-v2.md">v2 &mdash; R1&ndash;R5</a></li>
       </ul></div>
     </div>
     <div class="block">
@@ -387,23 +409,20 @@ pre { font-family:monospace; background:#f4f4f8; border:1px solid #999;
     <div class="block">
       <div class="caption"><a name="docs" style="color:#fff">Contract</a></div>
       <div class="content">
-        <p><b>Five documents.</b>
-           <a href="contract/2026-10-30-release-contract-v4.md">v4</a> defines the
-           manifest structure and invariants V1&ndash;V10.
-           <a href="contract/2026-11-01-release-contract-v1.1-license.md">v1.1</a> defines
-           the release-manifest license field, invariant V11, and <code>schema: 3</code>.
-           <a href="contract/2026-11-24-license-contract-l1.0.md">l1.0</a> defines the
-           historical <code>rights.json</code> &amp; co-distributed certificate protocol (L1&ndash;L5).
-           <a href="contract/2026-11-29-license-contract-l1.1.md">l1.1</a> defines the
-           strict, unified <code>licenses.json</code> contract paired with root <code>LICENSE</code>
-           (S26 flat links &amp; <code>components</code>, identity/version, explicit <code>localLicense</code>,
-           and copyright matching; L1&ndash;L7, zero silent downgrade).
-           <a href="contract/2026-11-29-release-contract-v1.2.md">v1.2</a> defines the
-           un-chunked standard GitHub Release single-file + <code>SHA256SUMS.txt</code> +
-           strict <code>l1.1</code> <code>licenses.json</code> contract (R1&ndash;R6, rejecting
-           <code>l1.0</code> and <code>right(s).json</code>), delegating download acceleration to consumer-side mirrors.
-           Earlier drafts are superseded and are not published here.
-           <b>Not declared stable.</b></p>
+        <p><b>Two documents.</b>
+           <a href="contract/2026-11-29-license-contract-l2.md">l2</a> defines the strict
+           <code>licenses.json</code> (<code>schema: "l2"</code>) contract paired with
+           root <code>LICENSE</code> (banning custom <code>waivers.json</code> and
+           delegating governance to ORT ScanCode-backed
+           <code>license-classifications.yml</code>, <code>evaluator.rules.kts</code>,
+           OSADL compatibility, immutable copyleft <code>source</code> tags, and
+           closed keys; L1&ndash;L8, zero silent downgrade).
+           <a href="contract/2026-11-29-release-contract-v2.md">v2</a> defines the
+           un-chunked GitHub Immutable Release + offline Sigstore Bundle v0.3 release
+           attestation + ORT-gated <code>l2</code> contract (R1&ndash;R5, catalogue-cached
+           <code>attestation.sigstore.json</code> and <code>trusted_root.jsonl</code>,
+           zero detached checksum/signature/waiver files), delegating download acceleration to
+           consumer mirrors.</p>
       </div>
     </div>
 
@@ -578,6 +597,18 @@ def selftest():
 
     ok("校验：合法条目通过", lambda: (validate_release(
         {"id": "a/b@1.0", "base": HTTPS + "x/y/releases/download/t/"}, seen), True)[1])
+    ok("校验：合法 v2 Immutable + attestation 条目通过", lambda: (validate_release(
+        {"id": "a/v2@1.0", "contract": "v2", "base": HTTPS + "x/y/releases/download/t/",
+         "immutable": True, "commitSha": "a" * 40,
+         "attestationPath": "attestations/a/v2/v1.0/attestation.sigstore.json"}, set()), True)[1])
+    must_raise("校验：v2 immutable!=True 拒", lambda: validate_release(
+        {"id": "a/v2bad@1.0", "contract": "v2", "base": HTTPS + "x/",
+         "immutable": False, "commitSha": "a" * 40,
+         "attestationPath": "attestations/a/v2bad/v1.0/attestation.sigstore.json"}, set()))
+    must_raise("校验：v2 非法 attestationPath（releases/ 撞车）拒", lambda: validate_release(
+        {"id": "a/v2rel@1.0", "contract": "v2", "base": HTTPS + "x/",
+         "immutable": True, "commitSha": "a" * 40,
+         "attestationPath": "releases/a/v2rel/v1.0/attestation.sigstore.json"}, set()))
     must_raise("校验：http base 拒", lambda: validate_release(
         {"id": "a/c@1.0", "base": "http://x/"}, set()))
     must_raise("校验：base 无尾斜杠拒", lambda: validate_release(
@@ -588,6 +619,8 @@ def selftest():
         {"id": "a b", "base": HTTPS + "x/"}, set()))
     ok("闸门：asset 形状文件名拒", lambda: _gate_flag("x.oct.zstd.000"))
     ok("闸门：releases/ 路径拒", lambda: _gate_flag("sub/x.md", subdir="releases"))
+    ok("闸门：attestations/ 路径放行",
+       lambda: not _gate_flag("attestation.sigstore.json", subdir="attestations/o/r/v1"))
     ok("闸门：普通文档放行", lambda: not _gate_flag("contract/v4.md"))
 
     need = {INDEX_NAME, CATALOGUE_NAME, LICENSE_NAME, SOURCES_NAME,
