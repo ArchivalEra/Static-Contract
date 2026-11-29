@@ -4,10 +4,10 @@
   "local_scripts": {
     "reflect-local/check_catalogue.py": "8ede2b8a579c4ea27adabf9d2dea43ba80b7cefa7640b7af84d892909d49ad7a",
     "reflect-local/check_site_build.py": "1e48f6aa1483e1b0541e88c8ee627aa2639b84b057d57e18f90ed1cd8e1b6c71",
-    "reflect-local/check_site_lang.py": "3f724c5fb985848ca986db93a4a629d2a33387e47c4f3172e251965adf8e20af",
+    "reflect-local/check_site_lang.py": "66393fa5ef8676a265ce6a1256320d615e00cf6d639c722292621275b13ab615",
     "reflect-local/hook.py": "0c0b7e7d8dd7eec0e493ce2823dfe262e67170009ef8f52d55530f44a949a87c",
-    "reflect-local/measure_static_contract.py": "c33eb4eea3c2b6e6f5fed770ae98f73ba520b86c3cc183992fbad71d4d5828af",
-    "reflect-local/principles.json": "ccaee1f4e6d9009d2034759a67a4590d324666487ae933537f3aa591cb0ede7e"
+    "reflect-local/measure_static_contract.py": "984017bd46008d54ea6bc51a52acd6896e81954b4b099eb6ace562a79c213b66",
+    "reflect-local/principles.json": "c20703c056b78e970860e2e7cd342a2841ed5731812a4fde48b1a35026b4d28a"
   },
   "lock_core": true,
   "off_gates": [
@@ -25,7 +25,7 @@
   },
   "principles": {
     "no_principles": false,
-    "principles_md_sha256": "fa298db1f131951d4a5478aab2cae32c0b2a66c7cb57e76bb96739b4de31ae68"
+    "principles_md_sha256": "b433f098ccea7278dc65a270484b801cc957764bd932034bbfe342640dbffac9"
   },
   "questions": {
     "questions/05-zstd-vs-gzip-on-edgeone.md": {
@@ -41,9 +41,15 @@
       "status": "ready-for-human"
     },
     "questions/07-release-contract-v1.2.md": {
-      "body_sha256": "0e8eb16e8676469d8f021fb644586f6f2a423079d872730807a05aa3096e204f",
-      "settling": "`python3 tools/check-release-v1.2.py --selftest` -- rc=0 => v1.2 无分片单文件发布契约规范与校验器自证全绿，待用户确认定稿后转为 resolved；rc!=0 => 契约校验自证未通过",
-      "sha256": "0c1fece036fb1abcfbf0123d33a49d68d57e2cf461fdbf322cf5a13b04123101",
+      "body_sha256": "b23d39c45005eaf8048a5af7197360957d2f8fedad44f56ba86772704d9bb80e",
+      "settling": "`python3 tools/check-release-v1.2.py --selftest` -- rc=0 => v1.2 无分片单文件发布契约规范（对齐 l1.1 并兼容 l1.0）与校验器自证全绿，待用户确认定稿后转为 resolved；rc!=0 => 契约校验自证未通过",
+      "sha256": "6c18d9be1b584804857c6053a54bbd60228981403a20edb8fac3d9d55dc1530f",
+      "status": "ready-for-human"
+    },
+    "questions/08-license-contract-l1.1.md": {
+      "body_sha256": "effe8cfee5300aa7c621b293f85ac787ffea1896b707066446635cf0ae688a5e",
+      "settling": "`python3 tools/check-license-l1.py --selftest` -- rc=0 => l1.1（兼容 l1.0）契约规范与 L1-L7 校验器自证全绿，待用户确认定稿后转为 resolved；rc!=0 => 契约校验自证未通过",
+      "sha256": "cc26450075ad971e7f611290d598ee26afec14d154a347c12499a4ead21a5466",
       "status": "ready-for-human"
     }
   },

@@ -39,6 +39,7 @@ CIRCLED = re.compile(r"[\u2460-\u24FF\u2776-\u2793]")
 
 AUTHORITY = frozenset({
     "2026-11-29-release-contract-v1.2.md",
+    "2026-11-29-license-contract-l1.1.md",
     "2026-11-24-license-contract-l1.0.md",
     "2026-11-01-release-contract-v1.1-license.md",
     "2026-10-30-release-contract-v4.md",
@@ -54,6 +55,7 @@ EXPECTED_ARTIFACT = frozenset({
     "contract/2026-10-30-release-contract-v4.md",
     "contract/2026-11-01-release-contract-v1.1-license.md",
     "contract/2026-11-24-license-contract-l1.0.md",
+    "contract/2026-11-29-license-contract-l1.1.md",
     "contract/2026-11-29-release-contract-v1.2.md",
 })
 

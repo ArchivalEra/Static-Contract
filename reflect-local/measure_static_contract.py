@@ -67,7 +67,7 @@ def measure():
         (
             "tool_check_license_selftest_pass",
             "tools/check-license-l1.py",
-            "standalone license contract l1.0 validator selftest pass count (L1-L5)",
+            "standalone license contract l1.0/l1.1 validator selftest pass count (L1-L7)",
         ),
         (
             "tool_check_release_v1_2_selftest_pass",

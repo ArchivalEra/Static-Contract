@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""License & Rights Distribution Contract l1.0 validator (L1-L5, fail-closed).
+"""License & Rights Distribution Contract l1.0 / l1.1 validator (L1-L7, fail-closed).
 
 Zero external dependencies, zero network calls.
-Validates standalone `rights.json` (`schema: "l1.0"`) and, when `--base DIR` is
-given, verifies co-distributed license/notice files exist and are non-empty inside
-the artifact tree without symlink or path-traversal escape.
+Validates standalone `rights.json` (`schema: "l1.0"` or `"l1.1"`) and, when
+`--base DIR` is given, verifies co-distributed license/notice files exist, are
+non-empty inside the artifact tree, and satisfy declared copyright notices.
 
 Usage:
   python3 tools/check-license-l1.py <rights.json> [--base DIR]
@@ -19,7 +19,8 @@ import shutil
 import sys
 import tempfile
 
-SCHEMA_ID = "l1.0"
+SCHEMA_IDS = ("l1.0", "l1.1")
+SCHEMA_ID = "l1.1"
 SPDX_TOKEN = re.compile(r"[A-Za-z0-9][A-Za-z0-9.+-]*$")
 LICENSE_REF = re.compile(r"LicenseRef-[A-Za-z0-9._-]{1,}$")
 COPYLEFT_FAMILIES = ("AGPL", "GPL", "LGPL")
@@ -120,17 +121,17 @@ def _verify_base_file(base_dir, relpath, label, ok):
     base_real = os.path.realpath(base_dir)
     if not os.path.isdir(base_real):
         ok(f"L5 {label} base dir exists", str(base_dir), False, "artifact base directory missing")
-        return
+        return None
     cur = base_real
     parts = relpath.split("/")
     for idx, seg in enumerate(parts):
         cur = os.path.join(cur, seg)
         if os.path.islink(cur):
             ok(f"L5 {label} no symlink", relpath, False, "symlink escape is forbidden")
-            return
+            return None
         if idx < len(parts) - 1 and not os.path.isdir(cur):
             ok(f"L5 {label} parent dir exists", relpath, False, "missing file in artifact tree")
-            return
+            return None
     target_real = os.path.realpath(cur)
     try:
         inside = os.path.commonpath((base_real, target_real)) == base_real
@@ -138,12 +139,14 @@ def _verify_base_file(base_dir, relpath, label, ok):
         inside = False
     if not inside:
         ok(f"L5 {label} inside base", relpath, False, "path escapes artifact root")
-        return
+        return None
     is_file = os.path.isfile(target_real)
     ok(f"L5 {label} file exists", relpath, is_file, "co-distributed file missing from artifact tree")
     if is_file:
         size = os.path.getsize(target_real)
         ok(f"L5 {label} non-empty", f"{relpath} ({size} B)", size > 0, "co-distributed file must not be empty")
+        return target_real if size > 0 else None
+    return None
 
 
 def _check_license_obj(doc, base_dir, ok):
@@ -182,26 +185,75 @@ def _check_source(doc, toks, ok):
            "corresponding source url must start with https://")
 
 
+def _is_trimmed_str(val, no_ws=False):
+    if not isinstance(val, str) or not val.strip() or val != val.strip():
+        return False
+    return not (no_ws and any(ch.isspace() for ch in val))
+
+
+def _check_identity(doc, schema, ok):
+    need = schema == "l1.1"
+    for key, no_ws in (("name", False), ("version", True)):
+        present = key in doc
+        if need or present:
+            val = doc.get(key)
+            ok(f"L6 {key} valid", repr(val)[:40], _is_trimmed_str(val, no_ws=no_ws),
+               f"l1.1 requires valid {key}")
+    if "copyright" in doc:
+        cp = doc.get("copyright")
+        ok("L6 copyright non-empty", repr(cp)[:40], _is_trimmed_str(cp), "copyright must be non-empty str")
+
+
+def _check_notice_copyright(notice_real, cp, idx, ok):
+    try:
+        with open(notice_real, encoding="utf-8", errors="replace") as fh:
+            text = fh.read()
+    except OSError as exc:
+        ok(f"L7 third_party[{idx}].notice readable", str(exc), False)
+        return
+    ok(f"L7 third_party[{idx}] copyright in notice", cp[:40], cp in text,
+       "notice text must contain declared copyright")
+
+
+def _check_tp_meta(item, prefix, ok):
+    if "version" in item:
+        ver = item.get("version")
+        ok(f"L7 {prefix}.version valid", repr(ver)[:40], _is_trimmed_str(ver, no_ws=True),
+           "third_party.version must be trimmed str without whitespace")
+    cp = None
+    if "copyright" in item:
+        raw_cp = item.get("copyright")
+        valid_cp = _is_trimmed_str(raw_cp)
+        ok(f"L7 {prefix}.copyright non-empty", repr(raw_cp)[:40], valid_cp,
+           "third_party.copyright must be non-empty str")
+        if valid_cp:
+            cp = raw_cp
+    return cp
+
+
 def _check_one_third_party(item, i, base_dir, ok):
-    prefix = f"L4 third_party[{i}]"
+    prefix = f"third_party[{i}]"
     if not isinstance(item, dict):
-        ok(f"{prefix} is object", type(item).__name__, False)
+        ok(f"L4 {prefix} is object", type(item).__name__, False)
         return
     name = item.get("name")
-    ok(f"{prefix}.name non-empty", repr(name)[:40], isinstance(name, str) and bool(name.strip()))
+    ok(f"L4 {prefix}.name non-empty", repr(name)[:40], isinstance(name, str) and bool(name.strip()))
     lic = item.get("license")
-    ok(f"{prefix}.license is object", type(lic).__name__, isinstance(lic, dict))
+    ok(f"L4 {prefix}.license is object", type(lic).__name__, isinstance(lic, dict))
     if isinstance(lic, dict):
         tid = lic.get("id")
-        ok(f"{prefix}.license.id valid SPDX", repr(tid)[:40], parse_spdx(tid) is not None)
+        ok(f"L4 {prefix}.license.id valid SPDX", repr(tid)[:40], parse_spdx(tid) is not None)
         if "url" in lic:
-            ok(f"{prefix}.license.url is https://", repr(lic.get("url"))[:60], is_https_url(lic.get("url")))
+            ok(f"L4 {prefix}.license.url is https://", repr(lic.get("url"))[:60], is_https_url(lic.get("url")))
+    cp = _check_tp_meta(item, prefix, ok)
     if "notice" in item:
         npath = item.get("notice")
         safe_n = is_safe_relpath(npath)
-        ok(f"{prefix}.notice safe relative path", repr(npath)[:60], safe_n)
+        ok(f"L4 {prefix}.notice safe relative path", repr(npath)[:60], safe_n)
         if base_dir is not None and safe_n:
-            _verify_base_file(base_dir, npath, f"third_party[{i}].notice", ok)
+            n_real = _verify_base_file(base_dir, npath, f"third_party[{i}].notice", ok)
+            if n_real is not None and cp is not None:
+                _check_notice_copyright(n_real, cp, i, ok)
 
 
 def _check_third_party(doc, base_dir, ok):
@@ -215,7 +267,7 @@ def _check_third_party(doc, base_dir, ok):
 
 
 def check(doc, base_dir=None):
-    """Validate `doc` under l1.0 invariants L1-L5; return `(results, problems)`."""
+    """Validate `doc` under l1.0/l1.1 invariants L1-L7; return `(results, problems)`."""
     results = []
     problems = []
 
@@ -229,7 +281,9 @@ def check(doc, base_dir=None):
         return results, problems
 
     schema = doc.get("schema")
-    ok("L1 schema == 'l1.0'", repr(schema), schema == SCHEMA_ID, "schema must equal 'l1.0'")
+    ok("L1 schema in ('l1.0', 'l1.1')", repr(schema), schema in SCHEMA_IDS,
+       "schema must equal 'l1.0' or 'l1.1'")
+    _check_identity(doc, schema, ok)
     toks = _check_license_obj(doc, base_dir, ok)
     _check_source(doc, toks, ok)
     _check_third_party(doc, base_dir, ok)
@@ -257,6 +311,65 @@ def _good_mit():
             "file": "LICENSE",
         },
     }
+
+
+def _good_l11():
+    return {
+        "schema": "l1.1",
+        "name": "s26-site",
+        "version": "1.0.0",
+        "copyright": "Copyright (c) ArchivalEra",
+        "license": {
+            "id": "AGPL-3.0-only",
+            "url": "https://www.gnu.org/licenses/agpl-3.0.html",
+            "file": "LICENSE",
+        },
+        "source": {"url": "https://github.com/ArchivalEra/S26-1_202609"},
+        "third_party": [
+            {
+                "name": "katex",
+                "version": "0.16.28",
+                "copyright": "Copyright (c) 2013-2020 Khan Academy",
+                "license": {"id": "MIT", "url": "https://opensource.org/license/mit"},
+                "notice": "NOTICE",
+            }
+        ],
+    }
+
+
+def _selftest_l11_cases(t):
+    _, p_ok = check(_good_l11())
+    t("valid l1.1 rights.json -> pass", not p_ok)
+
+    for mut, label, want in (
+        (lambda d: d.pop("name"), "l1.1 missing name", "L6"),
+        (lambda d: d.update(name="  "), "l1.1 blank name", "L6"),
+        (lambda d: d.pop("version"), "l1.1 missing version", "L6"),
+        (lambda d: d.update(version="1.0 0"), "l1.1 whitespace in version", "L6"),
+        (lambda d: d.update(copyright=""), "l1.1 empty copyright", "L6"),
+        (lambda d: d["third_party"][0].update(version="0.16 28"), "bad third_party.version", "L7"),
+        (lambda d: d["third_party"][0].update(copyright=""), "empty third_party.copyright", "L7"),
+    ):
+        d = _good_l11()
+        mut(d)
+        _, probs = check(d)
+        t(f"reject ({label}) -> {want}", any(want in p for p in probs))
+
+    tmp = tempfile.mkdtemp(prefix="l11-disk-")
+    try:
+        with open(os.path.join(tmp, "LICENSE"), "w", encoding="utf-8") as fh:
+            fh.write("GNU AFFERO GENERAL PUBLIC LICENSE\n")
+        with open(os.path.join(tmp, "NOTICE"), "w", encoding="utf-8") as fh:
+            fh.write("Copyright (c) 2013-2020 Khan Academy\n")
+        _, p_disk_ok = check(_good_l11(), base_dir=tmp)
+        t("L7 valid l1.1 disk copyright in NOTICE -> pass", not p_disk_ok)
+
+        bad_cp = _good_l11()
+        bad_cp["third_party"][0]["copyright"] = "Copyright (c) Wrong Entity"
+        _, p_disk_bad = check(bad_cp, base_dir=tmp)
+        t("L7 mismatched copyright in NOTICE -> fail", any("L7" in p for p in p_disk_bad))
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
 
 
 def _selftest_disk_cases(t):
@@ -354,6 +467,7 @@ def selftest():
         "third_party unsafe notice path", "L4")
 
     _selftest_disk_cases(t)
+    _selftest_l11_cases(t)
 
     _, p_list = check([])
     t("empty/non-object root [] -> L1", any("L1" in p for p in p_list))
