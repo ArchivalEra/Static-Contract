@@ -1,9 +1,12 @@
 #!/usr/bin/env python3
-"""Release Contract v1.2 validator (R1-R6, composing l1.1/l1.0 L1-L7, fail-closed).
+"""Release Contract v1.2 validator (R1-R6, strictly composing l1.1 L1-L7, fail-closed).
 
 Zero external dependencies, zero network calls.
-Validates an un-chunked flat GitHub Release directory: `SHA256SUMS.txt`,
-`rights.json` (`l1.1` or `l1.0`), co-distributed `LICENSE` / notices, and payload assets.
+No silent downgrade:
+  - Requires `licenses.json` with exact `"schema": "l1.1"` (rejects `"l1.0"`).
+  - Forbids `rights.json`, `right.json`, and `right-dist.json` inside releases.
+  - Verifies flat GitHub-safe asset names, `SHA256SUMS.txt` bijection & digests,
+    co-distributed `LICENSE`/component notices, and >= 1 payload asset.
 
 Usage:
   python3 tools/check-release-v1.2.py --base <release_dir>
@@ -25,7 +28,8 @@ NAME_RE = re.compile(r"[A-Za-z0-9_-][A-Za-z0-9._-]*")
 SUM_LINE_RE = re.compile(r"^([0-9a-f]{64}) (?:\*| )(\S+)$")
 MAX_NAME_LEN = 255
 SHA256SUMS_NAME = "SHA256SUMS.txt"
-RIGHTS_NAME = "rights.json"
+LICENSES_NAME = "licenses.json"
+FORBIDDEN_RIGHTS_NAMES = ("rights.json", "right.json", "right-dist.json")
 EXIT_OK, EXIT_RED, EXIT_USAGE = 0, 1, 2
 
 
@@ -151,47 +155,40 @@ def _verify_checksum_bijection(base_dir, files, sums, ok):
            f"expected {want[:12]}, got {got[:12]}")
 
 
-def _collect_rights_files(doc, ok):
-    meta = {SHA256SUMS_NAME, RIGHTS_NAME}
-    lic = doc.get("license")
-    if isinstance(lic, dict) and isinstance(lic.get("file"), str):
-        lf = lic["file"]
+def _collect_license_files(doc, ok):
+    meta = {SHA256SUMS_NAME, LICENSES_NAME}
+    for lf in sorted(_L1.iter_local_license_files(doc)):
         flat, why = is_safe_asset_name(lf)
-        ok("R4 license.file is flat root asset", lf, flat, why)
+        ok(f"R4 referenced license file is flat root asset ({lf})", lf, flat, why)
         if flat:
             meta.add(lf)
-    tp = doc.get("third_party")
-    if isinstance(tp, list):
-        for i, item in enumerate(tp):
-            if isinstance(item, dict) and isinstance(item.get("notice"), str):
-                nf = item["notice"]
-                flat, why = is_safe_asset_name(nf)
-                ok(f"R4 third_party[{i}].notice is flat root asset", nf, flat, why)
-                if flat:
-                    meta.add(nf)
     return meta
 
 
-def _check_rights(base_dir, files, sums, ok):
-    if RIGHTS_NAME not in files:
-        ok("R4 rights.json exists", RIGHTS_NAME, False, "missing l1.0 rights.json")
-        return {SHA256SUMS_NAME, RIGHTS_NAME}
+def _check_licenses(base_dir, files, sums, ok):
+    for bad_name in FORBIDDEN_RIGHTS_NAMES:
+        if bad_name in files:
+            ok("R4 no Einfacht/legacy right(s).json in release", bad_name, False,
+               "right*.json belongs to Einfacht source gates; use licenses.json")
+    if LICENSES_NAME not in files:
+        ok("R4 licenses.json exists", LICENSES_NAME, False, "missing l1.1 licenses.json")
+        return {SHA256SUMS_NAME, LICENSES_NAME} | set(FORBIDDEN_RIGHTS_NAMES)
     try:
-        with open(os.path.join(base_dir, RIGHTS_NAME), encoding="utf-8") as fh:
+        with open(os.path.join(base_dir, LICENSES_NAME), encoding="utf-8") as fh:
             doc = json.load(fh)
     except (OSError, ValueError) as exc:
-        ok("R4 rights.json valid JSON", str(exc), False)
-        return {SHA256SUMS_NAME, RIGHTS_NAME}
+        ok("R4 licenses.json valid JSON", str(exc), False)
+        return {SHA256SUMS_NAME, LICENSES_NAME} | set(FORBIDDEN_RIGHTS_NAMES)
 
-    _, l1_probs = _L1.check(doc, base_dir=base_dir)
-    ok("R4 l1.1/l1.0 L1-L7 compliance", "ok" if not l1_probs else l1_probs[0], not l1_probs,
+    _, l1_probs = _L1.check(doc, base_dir=base_dir, require_schema="l1.1")
+    ok("R4 strict l1.1 L1-L7 compliance", "ok" if not l1_probs else l1_probs[0], not l1_probs,
        "; ".join(l1_probs[:3]))
-    meta = _collect_rights_files(doc, ok)
+    meta = _collect_license_files(doc, ok)
     if sums is not None:
         uncovered = sorted((meta - {SHA256SUMS_NAME}) - set(sums))
-        ok("R4 rights/license files in SHA256SUMS.txt", ", ".join(uncovered) or "all",
+        ok("R4 licenses/notices in SHA256SUMS.txt", ", ".join(uncovered) or "all",
            not uncovered, f"missing from SHA256SUMS.txt: {', '.join(uncovered)}")
-    return meta
+    return meta | set(FORBIDDEN_RIGHTS_NAMES)
 
 
 def check_dir(base_dir):
@@ -214,7 +211,7 @@ def check_dir(base_dir):
     sums = _check_sha256sums_file(base_dir, files, ok)
     if sums is not None:
         _verify_checksum_bijection(base_dir, files, sums, ok)
-    meta = _check_rights(base_dir, files, sums, ok)
+    meta = _check_licenses(base_dir, files, sums, ok)
     payloads = sorted(files - meta)
     ok("R5 at least one payload asset", f"{len(payloads)} payload(s)", bool(payloads),
        "release has metadata/license files only and zero deliverables")
@@ -238,32 +235,44 @@ def _regen_sums(base, exclude=()):
     _write_file(base, SHA256SUMS_NAME, "\n".join(lines) + ("\n" if lines else ""))
 
 
-def _make_valid_release(base, copyleft=True, with_notice=True, schema="l1.1"):
+def _build_l11_manifest(copyleft, with_notice):
+    doc = {
+        "schema": "l1.1",
+        "name": "octave-full-wasm",
+        "version": "0.1.0",
+        "copyright": "Copyright (c) ArchivalEra",
+        "license": "AGPL-3.0-or-later" if copyleft else "MIT",
+        "licenseUrl": (
+            "https://www.gnu.org/licenses/agpl-3.0.html"
+            if copyleft
+            else "https://opensource.org/license/mit"
+        ),
+        "localLicense": "LICENSE",
+    }
+    if copyleft:
+        doc["source"] = "https://github.com/ArchivalEra/Octave-Full-Wasm"
+    if with_notice:
+        doc["components"] = {
+            "zlib": {
+                "name": "zlib",
+                "version": "1.3.1",
+                "copyright": "Copyright (c) zlib authors",
+                "license": "Zlib",
+                "licenseUrl": "https://opensource.org/license/zlib",
+                "localLicense": "THIRD_PARTY_LICENSES.txt",
+            }
+        }
+    return doc
+
+
+def _make_valid_release(base, copyleft=True, with_notice=True):
     _write_file(base, "LICENSE", "GNU AFFERO GENERAL PUBLIC LICENSE\n" if copyleft else "MIT License\n")
     _write_file(base, "octave-wasi.wasm", b"\x00asm\x01\x00\x00\x00payload")
     _write_file(base, "octave-linux-x86_64.tar.gz", b"\x1f\x8b\x08\x00archive")
-    rights = {
-        "schema": schema,
-        "license": {
-            "id": "AGPL-3.0-or-later" if copyleft else "MIT",
-            "url": "https://www.gnu.org/licenses/agpl-3.0.html" if copyleft else "https://opensource.org/license/mit",
-            "file": "LICENSE",
-        },
-    }
-    if schema == "l1.1":
-        rights["name"] = "octave-full-wasm"
-        rights["version"] = "0.1.0"
-        rights["copyright"] = "Copyright (c) ArchivalEra"
-    if copyleft:
-        rights["source"] = {"url": "https://github.com/ArchivalEra/Octave-Full-Wasm"}
     if with_notice:
-        _write_file(base, "THIRD_PARTY_LICENSES.txt", "Copyright (c) zlib authors\nzlib MIT notice\n")
-        tp = {"name": "zlib", "license": {"id": "Zlib"}, "notice": "THIRD_PARTY_LICENSES.txt"}
-        if schema == "l1.1":
-            tp["version"] = "1.3.1"
-            tp["copyright"] = "Copyright (c) zlib authors"
-        rights["third_party"] = [tp]
-    _write_file(base, RIGHTS_NAME, json.dumps(rights, indent=2) + "\n")
+        _write_file(base, "THIRD_PARTY_LICENSES.txt", "Copyright (c) zlib authors\nzlib Zlib notice\n")
+    doc = _build_l11_manifest(copyleft, with_notice)
+    _write_file(base, LICENSES_NAME, json.dumps(doc, indent=2) + "\n")
     _regen_sums(base)
 
 
@@ -279,14 +288,13 @@ def _run_case(t, mutator, label, want):
 
 
 def _selftest_positive(t):
-    for label, copyleft, notice, sch in (
-        ("valid l1.1 AGPL multi-asset + notice release -> pass", True, True, "l1.1"),
-        ("valid l1.0 backward-compatible AGPL release -> pass", True, True, "l1.0"),
-        ("valid MIT release without source/notice -> pass", False, False, "l1.1"),
+    for label, copyleft, with_notice in (
+        ("valid strict l1.1 AGPL multi-asset + notice release -> pass", True, True),
+        ("valid strict l1.1 MIT release without source/notice -> pass", False, False),
     ):
         tmp = tempfile.mkdtemp(prefix="v12-ok-")
         try:
-            _make_valid_release(tmp, copyleft=copyleft, with_notice=notice, schema=sch)
+            _make_valid_release(tmp, copyleft=copyleft, with_notice=with_notice)
             _, probs = check_dir(tmp)
             t(label, not probs)
         finally:
@@ -329,23 +337,35 @@ def _selftest_r3_r5(t):
     _run_case(t, lambda d: _write_file(d, "orphan.wasm", "extra"), "unlisted orphan asset", "R3")
     _run_case(t, lambda d: os.unlink(os.path.join(d, "octave-wasi.wasm")), "missing checksummed asset", "R3")
     _run_case(t, lambda d: _write_file(d, "octave-wasi.wasm", "tampered"), "sha256 mismatch on disk", "R3")
-    _run_case(t, lambda d: (os.unlink(os.path.join(d, RIGHTS_NAME)), _regen_sums(d)), "missing rights.json", "R4")
-    _run_case(t, lambda d: (_write_file(d, RIGHTS_NAME, "{bad"), _regen_sums(d)), "invalid JSON rights.json", "R4")
-    _run_case(t, lambda d: (_write_file(d, RIGHTS_NAME, json.dumps({
+    _run_case(t, lambda d: (os.unlink(os.path.join(d, LICENSES_NAME)), _regen_sums(d)), "missing licenses.json", "R4")
+    _run_case(t, lambda d: (_write_file(d, "rights.json", "{}"), _regen_sums(d)),
+              "forbidden deprecated rights.json alongside licenses.json", "R4")
+    _run_case(t, lambda d: (_write_file(d, "right.json", "{}"), _regen_sums(d)),
+              "forbidden Einfacht right.json in release", "R4")
+    _run_case(t, lambda d: (_write_file(d, LICENSES_NAME, "{bad"), _regen_sums(d)), "invalid JSON licenses.json", "R4")
+    _run_case(t, lambda d: (_write_file(d, LICENSES_NAME, json.dumps({
         "schema": "l1.0",
-        "license": {"id": "AGPL-3.0-only", "url": "https://gnu.org/agpl", "file": "LICENSE"},
-    })), _regen_sums(d)), "copyleft missing source.url (L3)", "R4")
-    _run_case(t, lambda d: (_write_file(d, RIGHTS_NAME, json.dumps({
-        "schema": "l1.1",
         "license": {"id": "MIT", "url": "https://opensource.org/license/mit", "file": "LICENSE"},
+    })), _regen_sums(d)), "reject l1.0 inside v1.2 (no silent downgrade)", "R4")
+    _run_case(t, lambda d: (_write_file(d, LICENSES_NAME, json.dumps({
+        "schema": "l1.1", "name": "x", "version": "1.0.0",
+        "license": "AGPL-3.0-only", "licenseUrl": "https://gnu.org/agpl", "localLicense": "LICENSE",
+    })), _regen_sums(d)), "copyleft missing source (L3)", "R4")
+    _run_case(t, lambda d: (_write_file(d, LICENSES_NAME, json.dumps({
+        "schema": "l1.1", "license": "MIT", "licenseUrl": "https://opensource.org/license/mit",
+        "localLicense": "LICENSE",
     })), _regen_sums(d)), "l1.1 missing name/version (L6)", "R4")
+    _run_case(t, lambda d: (_write_file(d, LICENSES_NAME, json.dumps({
+        "schema": "l1.1", "name": "x", "version": "1.0.0",
+        "license": "MIT", "licenseUrl": "https://opensource.org/license/mit",
+    })), _regen_sums(d)), "l1.1 omitted localLicense (no silent default)", "R4")
     _run_case(t, lambda d: (_write_file(d, "THIRD_PARTY_LICENSES.txt", "wrong text\n"), _regen_sums(d)),
-              "l1.1 third_party copyright missing from notice (L7)", "R4")
-    _run_case(t, lambda d: _regen_sums(d, exclude=(RIGHTS_NAME,)), "rights.json omitted from SHA256SUMS", "R4")
-    _run_case(t, lambda d: (_write_file(d, RIGHTS_NAME, json.dumps({
-        "schema": "l1.0",
-        "license": {"id": "MIT", "url": "https://opensource.org/license/mit", "file": "sub/LICENSE"},
-    })), _regen_sums(d)), "nested license.file in flat release", "R4")
+              "l1.1 component copyright missing from notice (L7)", "R4")
+    _run_case(t, lambda d: _regen_sums(d, exclude=(LICENSES_NAME,)), "licenses.json omitted from SHA256SUMS", "R4")
+    _run_case(t, lambda d: (_write_file(d, LICENSES_NAME, json.dumps({
+        "schema": "l1.1", "name": "x", "version": "1.0.0",
+        "license": "MIT", "licenseUrl": "https://opensource.org/license/mit", "localLicense": "sub/LICENSE",
+    })), _regen_sums(d)), "nested localLicense in flat release", "R4")
     _run_case(t, lambda d: (
         os.unlink(os.path.join(d, "octave-wasi.wasm")),
         os.unlink(os.path.join(d, "octave-linux-x86_64.tar.gz")),

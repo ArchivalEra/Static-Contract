@@ -393,15 +393,15 @@ pre { font-family:monospace; background:#f4f4f8; border:1px solid #999;
            <a href="contract/2026-11-01-release-contract-v1.1-license.md">v1.1</a> defines
            the release-manifest license field, invariant V11, and <code>schema: 3</code>.
            <a href="contract/2026-11-24-license-contract-l1.0.md">l1.0</a> defines the
-           standalone <code>rights.json</code> &amp; co-distributed certificate protocol (L1&ndash;L5)
-           for static directory distributions.
-           <a href="contract/2026-11-29-license-contract-l1.1.md">l1.1</a> extends
-           <code>l1.0</code> with package identity/version and third-party version/copyright
-           traceability (L1&ndash;L7, backward-compatible with <code>l1.0</code>).
+           historical <code>rights.json</code> &amp; co-distributed certificate protocol (L1&ndash;L5).
+           <a href="contract/2026-11-29-license-contract-l1.1.md">l1.1</a> defines the
+           strict, unified <code>licenses.json</code> contract paired with root <code>LICENSE</code>
+           (S26 flat links &amp; <code>components</code>, identity/version, explicit <code>localLicense</code>,
+           and copyright matching; L1&ndash;L7, zero silent downgrade).
            <a href="contract/2026-11-29-release-contract-v1.2.md">v1.2</a> defines the
            un-chunked standard GitHub Release single-file + <code>SHA256SUMS.txt</code> +
-           <code>l1.1</code>/<code>l1.0</code> <code>rights.json</code> contract (R1&ndash;R6),
-           delegating download acceleration to consumer-side mirrors.
+           strict <code>l1.1</code> <code>licenses.json</code> contract (R1&ndash;R6, rejecting
+           <code>l1.0</code> and <code>right(s).json</code>), delegating download acceleration to consumer-side mirrors.
            Earlier drafts are superseded and are not published here.
            <b>Not declared stable.</b></p>
       </div>

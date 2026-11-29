@@ -25,10 +25,12 @@ license protocol v1.1 raises it to `schema: 3` and governs the release-manifest 
 design-it-twice converged here; v0–v3 and the absorption audit are evolution history marked
 `DEPRECATED`, and **the criteria that killed rejected designs stay in canon §8 so nobody re-opens
 them**. For static artifact trees without a v4 chunked manifest, **`specs/2026-11-24-license-contract-l1.0.md`**
-splits out the standalone `l1.0` license & co-distributed certificate protocol (`rights.json`), and
-**`specs/2026-11-29-license-contract-l1.1.md`** refines it as `l1.1` (adding package `name`/`version`,
-optional `copyright`, and `third_party[].version/copyright` notice matching, backward-compatible with `l1.0`).
-For un-chunked standard GitHub Releases (`SHA256SUMS.txt` + single-file assets + `l1.1`/`l1.0` `rights.json`,
+splits out the historical `l1.0` license protocol (legacy `rights.json`), and
+**`specs/2026-11-29-license-contract-l1.1.md`** defines the unified, fail-closed **`licenses.json`** (`schema: "l1.1"`)
+contract paired with root `LICENSE` — using S26's flat fields (`name`, `version`, `license`, `licenseUrl`, explicit
+`localLicense`, `source`, `components`) with zero silent downgrade to `l1.0` or fallback to `rights.json`, while keeping
+Einfacht's `right*.json` strictly inside source repos.
+For un-chunked standard GitHub Releases (`SHA256SUMS.txt` + single-file assets + root `LICENSE` + strict `l1.1` `licenses.json`,
 with download acceleration handled by consumer-side mirrors rather than EdgeOne chunking), see
 **`specs/2026-11-29-release-contract-v1.2.md`**.
 Handed over unpiloted, **not declared stable**.
@@ -43,8 +45,8 @@ python3 tools/make-manifest-v4.py --selftest && python3 tools/check-release-v4.p
 
 - `tools/make-manifest-v4.py`: generator (split into chunks → compress each chunk independently → sha → manifest; reverse-asserts the whitelist and cleans up on failure).
 - `tools/check-release-v4.py`: validator (V1–V11 fail-closed; with `--base`, verifies bytes and sha per chunk against disk).
-- `tools/check-license-l1.py`: standalone `l1.0`/`l1.1` validator (`rights.json`, L1–L7 fail-closed; with `--base`, verifies co-distributed `LICENSE` / `notice` files and copyright attribution on disk).
-- `tools/check-release-v1.2.py`: un-chunked `v1.2` validator (R1–R6 + `l1.1`/`l1.0` L1–L7 fail-closed; verifies flat asset names, `SHA256SUMS.txt` bijection & digests, `rights.json`, co-distributed `LICENSE`/`notice`, and payload presence).
+- `tools/check-license-l1.py`: strict `l1.1` (`licenses.json`) / isolated `l1.0` validator (L1–L7 fail-closed, no silent downgrade; `--base DIR` requires `licenses.json`, verifies `localLicense` files and third-party copyright matching).
+- `tools/check-release-v1.2.py`: un-chunked `v1.2` validator (R1–R6 + strict `l1.1` L1–L7 fail-closed; verifies flat asset names, `SHA256SUMS.txt` bijection & digests, strict `l1.1` `licenses.json`, explicit `localLicense`/notices, absence of `right(s).json` / `l1.0`, and payload presence).
 
 ## Directory map
 

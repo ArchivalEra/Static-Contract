@@ -41,15 +41,15 @@
       "status": "ready-for-human"
     },
     "questions/07-release-contract-v1.2.md": {
-      "body_sha256": "b23d39c45005eaf8048a5af7197360957d2f8fedad44f56ba86772704d9bb80e",
-      "settling": "`python3 tools/check-release-v1.2.py --selftest` -- rc=0 => v1.2 无分片单文件发布契约规范（对齐 l1.1 并兼容 l1.0）与校验器自证全绿，待用户确认定稿后转为 resolved；rc!=0 => 契约校验自证未通过",
-      "sha256": "6c18d9be1b584804857c6053a54bbd60228981403a20edb8fac3d9d55dc1530f",
+      "body_sha256": "29e2eb19afa842c108df5d33fff1ee5690e14668233b3bf53a74805c1f04937d",
+      "settling": "`python3 tools/check-release-v1.2.py --selftest` -- rc=0 => v1.2 严格无降级校验器自证全绿；rc!=0 => 自证未通过",
+      "sha256": "6af4b1dfd6fcfedaf3c4d0b97ee6a850ec9bae58b8824f6d1a6e5c1d02f58fd1",
       "status": "ready-for-human"
     },
     "questions/08-license-contract-l1.1.md": {
-      "body_sha256": "effe8cfee5300aa7c621b293f85ac787ffea1896b707066446635cf0ae688a5e",
-      "settling": "`python3 tools/check-license-l1.py --selftest` -- rc=0 => l1.1（兼容 l1.0）契约规范与 L1-L7 校验器自证全绿，待用户确认定稿后转为 resolved；rc!=0 => 契约校验自证未通过",
-      "sha256": "cc26450075ad971e7f611290d598ee26afec14d154a347c12499a4ead21a5466",
+      "body_sha256": "cdaade20f55db7dd04e283306257877ef6d04e875b0cca3d31ddccc5a527ac88",
+      "settling": "`python3 tools/check-license-l1.py --selftest` -- rc=0 => 严格零静默降级 l1.1 校验器自证全绿；rc!=0 => 自证未通过",
+      "sha256": "9eb8e0d0629efd16c267287afd81695adf35ba9b3a6efe4757fe70603956873d",
       "status": "ready-for-human"
     }
   },

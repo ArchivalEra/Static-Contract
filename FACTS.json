@@ -1,13 +1,13 @@
 {
  "schema": 1,
- "generated": "2026-11-29T19:09:52+0800",
+ "generated": "2026-11-29T19:33:20+0800",
  "_why": "事实台账：每条 = 一个测出来的值 + 复跑命令 + 出处。别手改，跑 zreflect/facts.py。",
  "facts": {
   "specs_md": {
    "value": 10,
    "cmd": "ls specs/*.md | wc -l",
    "source": "specs/",
-   "measured_at": "2026-11-29T19:09:46+0800",
+   "measured_at": "2026-11-29T19:33:16+0800",
    "first_seen": "2026-11-29",
    "note": "contract canon + evolution history document count (canon = v4)"
   },
@@ -15,7 +15,7 @@
    "value": 43,
    "cmd": "python3 tools/make-manifest-v4.py --selftest 2>/dev/null | grep -c '^PASS'",
    "source": "tools/make-manifest-v4.py",
-   "measured_at": "2026-11-29T19:09:48+0800",
+   "measured_at": "2026-11-29T19:33:17+0800",
    "first_seen": "2026-11-01",
    "note": "manifest generator selftest pass count (allowlist + v4 shape + boundaries)"
   },
@@ -23,23 +23,23 @@
    "value": 37,
    "cmd": "python3 tools/check-release-v4.py --selftest 2>/dev/null | grep -c '^PASS'",
    "source": "tools/check-release-v4.py",
-   "measured_at": "2026-11-29T19:09:48+0800",
+   "measured_at": "2026-11-29T19:33:18+0800",
    "first_seen": "2026-11-01",
    "note": "release validator selftest pass count (V1-V11)"
   },
   "tool_check_license_selftest_pass": {
-   "value": 42,
+   "value": 53,
    "cmd": "python3 tools/check-license-l1.py --selftest 2>/dev/null | grep -c '^PASS'",
    "source": "tools/check-license-l1.py",
-   "measured_at": "2026-11-29T19:09:48+0800",
+   "measured_at": "2026-11-29T19:33:18+0800",
    "first_seen": "2026-11-29",
    "note": "standalone license contract l1.0/l1.1 validator selftest pass count (L1-L7)"
   },
   "tool_check_release_v1_2_selftest_pass": {
-   "value": 28,
+   "value": 31,
    "cmd": "python3 tools/check-release-v1.2.py --selftest 2>/dev/null | grep -c '^PASS'",
    "source": "tools/check-release-v1.2.py",
-   "measured_at": "2026-11-29T19:09:48+0800",
+   "measured_at": "2026-11-29T19:33:18+0800",
    "first_seen": "2026-11-29",
    "note": "un-chunked release contract v1.2 validator selftest pass count (R1-R6)"
   },
@@ -47,7 +47,7 @@
    "value": 14,
    "cmd": "python3 scripts/build-site.py --selftest 2>/dev/null | grep -c '^PASS'",
    "source": "scripts/build-site.py",
-   "measured_at": "2026-11-29T19:09:48+0800",
+   "measured_at": "2026-11-29T19:33:18+0800",
    "first_seen": "2026-11-02",
    "note": "site builder selftest pass count (catalogue + zero-byte gate + determinism)"
   },
@@ -55,7 +55,7 @@
    "value": 21,
    "cmd": "python3 scripts/sync-catalogue.py --selftest 2>/dev/null | grep -c '^PASS'",
    "source": "scripts/sync-catalogue.py",
-   "measured_at": "2026-11-29T19:09:51+0800",
+   "measured_at": "2026-11-29T19:33:20+0800",
    "first_seen": "2026-11-24",
    "note": "catalogue deriver selftest pass count (G1-G7)"
   },
@@ -63,7 +63,7 @@
    "value": 10,
    "cmd": "python3 scripts/verify-channels.py --selftest 2>/dev/null | grep -c '^PASS'",
    "source": "scripts/verify-channels.py",
-   "measured_at": "2026-11-29T19:09:51+0800",
+   "measured_at": "2026-11-29T19:33:20+0800",
    "first_seen": "2026-11-24",
    "note": "channel verifier selftest pass count (fingerprint + owned routing)"
   },
@@ -71,7 +71,7 @@
    "value": 0,
    "cmd": "python3 -c \"import json;print(len(json.load(open('site/catalogue.json'))['releases']))\"",
    "source": "site/catalogue.json",
-   "measured_at": "2026-11-29T19:09:51+0800",
+   "measured_at": "2026-11-29T19:33:20+0800",
    "first_seen": "2026-11-01",
    "note": "release entries in the fallback catalogue (must stay 0)"
   },
@@ -79,7 +79,7 @@
    "value": 8,
    "cmd": "python3 -c \"import json;print(len(json.load(open('retractions.json'))['retractions']))\"",
    "source": "retractions.json",
-   "measured_at": "2026-11-29T19:09:51+0800",
+   "measured_at": "2026-11-29T19:33:20+0800",
    "first_seen": "2026-11-24",
    "note": "retracted assertions guarded against resurfacing"
   },
@@ -87,7 +87,7 @@
    "value": "032c2498c68ef9200d6e0930f1961e94bfe39e9897ce371582aa5b6a4bf8c15c",
    "cmd": "python3 zreflect/registry.py --verify-seal",
    "source": "seal",
-   "measured_at": "2026-11-29T19:09:51+0800",
+   "measured_at": "2026-11-29T19:33:20+0800",
    "first_seen": "2026-11-29",
    "note": "共享核心双层 SHA-256 Merkle 根（由 registry.py --verify-seal 复跑验证）"
   }

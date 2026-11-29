@@ -1,13 +1,21 @@
 #!/usr/bin/env python3
-"""License & Rights Distribution Contract l1.0 / l1.1 validator (L1-L7, fail-closed).
+"""License Distribution Contract l1.0 / l1.1 validator (L1-L7, fail-closed).
 
 Zero external dependencies, zero network calls.
-Validates standalone `rights.json` (`schema: "l1.0"` or `"l1.1"`) and, when
-`--base DIR` is given, verifies co-distributed license/notice files exist, are
-non-empty inside the artifact tree, and satisfy declared copyright notices.
+No silent downgrade:
+  - `--base DIR` strictly requires `DIR/licenses.json` (never falls back to `rights.json`).
+  - `"schema": "l1.1"` validates strictly against the S26 flat `licenses.json` contract
+    (explicit `name`, `version`, `license` str, `licenseUrl`, `localLicense`,
+    `source` str, optional `components` map). No `l1.0` keys or missing-field defaults.
+  - `"schema": "l1.0"` validates strictly against historical `l1.0` (`license` obj,
+    `source.url` obj, `third_party` list) only when an explicit `l1.0` file is checked.
+
+Note: `right.json` / `right-dist.json` belongs strictly to Einfacht source gates
+(`zreflect/check_right.py`), never inside release / `dist/` manifests.
 
 Usage:
-  python3 tools/check-license-l1.py <rights.json> [--base DIR]
+  python3 tools/check-license-l1.py <licenses.json> [--base DIR]
+  python3 tools/check-license-l1.py --base DIR
   python3 tools/check-license-l1.py --selftest
 """
 from __future__ import annotations
@@ -21,6 +29,8 @@ import tempfile
 
 SCHEMA_IDS = ("l1.0", "l1.1")
 SCHEMA_ID = "l1.1"
+DEFAULT_LICENSE_MANIFEST = "licenses.json"
+LEGACY_RIGHTS_MANIFEST = "rights.json"
 SPDX_TOKEN = re.compile(r"[A-Za-z0-9][A-Za-z0-9.+-]*$")
 LICENSE_REF = re.compile(r"LicenseRef-[A-Za-z0-9._-]{1,}$")
 COPYLEFT_FAMILIES = ("AGPL", "GPL", "LGPL")
@@ -90,7 +100,12 @@ def parse_spdx(expr):
 
 def is_https_url(val):
     """Return True iff `val` is a non-empty `https://` URL with host/path."""
-    return isinstance(val, str) and val == val.strip() and val.startswith("https://") and len(val) > len("https://")
+    return (
+        isinstance(val, str)
+        and val == val.strip()
+        and val.startswith("https://")
+        and len(val) > len("https://")
+    )
 
 
 def is_safe_relpath(val):
@@ -114,6 +129,12 @@ def requires_source(tokens):
         if any(up == fam or up.startswith(fam + "-") for fam in COPYLEFT_FAMILIES):
             return True
     return False
+
+
+def _is_trimmed_str(val, no_ws=False):
+    if not isinstance(val, str) or not val.strip() or val != val.strip():
+        return False
+    return not (no_ws and any(ch.isspace() for ch in val))
 
 
 def _verify_base_file(base_dir, relpath, label, ok):
@@ -144,34 +165,147 @@ def _verify_base_file(base_dir, relpath, label, ok):
     ok(f"L5 {label} file exists", relpath, is_file, "co-distributed file missing from artifact tree")
     if is_file:
         size = os.path.getsize(target_real)
-        ok(f"L5 {label} non-empty", f"{relpath} ({size} B)", size > 0, "co-distributed file must not be empty")
+        ok(f"L5 {label} non-empty", f"{relpath} ({size} B)", size > 0,
+           "co-distributed file must not be empty")
         return target_real if size > 0 else None
     return None
 
 
-def _check_license_obj(doc, base_dir, ok):
+def _reject_forbidden_keys(doc, keys, prefix, ok):
+    for key in keys:
+        if key in doc:
+            ok(f"L1 forbidden {prefix} key", key, False, f"unexpected key {key!r} for {prefix}")
+
+
+# --- Strict l1.1 (S26 flat canonical schema in licenses.json) ---
+
+
+def _check_l11_root(doc, base_dir, ok):
+    _reject_forbidden_keys(doc, ("third_party",), "l1.1", ok)
+    for key, no_ws in (("name", False), ("version", True)):
+        val = doc.get(key)
+        ok(f"L6 {key} valid", repr(val)[:40], _is_trimmed_str(val, no_ws=no_ws),
+           f"l1.1 requires explicit non-empty {key}")
+    if "copyright" in doc:
+        cp = doc.get("copyright")
+        ok("L6 copyright non-empty", repr(cp)[:40], _is_trimmed_str(cp), "copyright must be non-empty str")
+
+    lid = doc.get("license")
+    toks = parse_spdx(lid) if isinstance(lid, str) else None
+    ok("L2 license is non-empty SPDX str", repr(lid)[:40], isinstance(lid, str) and toks is not None,
+       "l1.1 license must be an SPDX string (no nested object)")
+    lurl = doc.get("licenseUrl")
+    ok("L2 licenseUrl is https://", repr(lurl)[:60], is_https_url(lurl),
+       "l1.1 requires https:// licenseUrl")
+    lfile = doc.get("localLicense")
+    safe_file = is_safe_relpath(lfile)
+    ok("L2 localLicense is safe relative path", repr(lfile)[:60], safe_file,
+       "l1.1 requires explicit relative localLicense path")
+    if base_dir is not None and safe_file:
+        _verify_base_file(base_dir, lfile, "localLicense", ok)
+    return toks, (lfile if safe_file else None)
+
+
+def _check_l11_source(doc, toks, ok):
+    copyleft = requires_source(toks)
+    if "sourceUrl" in doc:
+        ok("L3 use source instead of sourceUrl", "sourceUrl", False, "use 'source' string in l1.1")
+    src = doc.get("source")
+    if copyleft:
+        ok("L3 copyleft requires https:// source", repr(src)[:60], is_https_url(src),
+           "AGPL/GPL/LGPL requires https:// source string")
+    elif src is not None:
+        ok("L3 source is https:// str", repr(src)[:60], is_https_url(src),
+           "l1.1 source must be an https:// string")
+
+
+def _check_notice_copyright(notice_real, cp, label, ok):
+    try:
+        with open(notice_real, encoding="utf-8", errors="replace") as fh:
+            text = fh.read()
+    except OSError as exc:
+        ok(f"L7 {label} notice readable", str(exc), False)
+        return
+    ok(f"L7 {label} copyright in notice", cp[:40], cp in text,
+       "localLicense notice text must contain declared copyright")
+
+
+def _check_l11_comp_meta(item, prefix, ok):
+    if "version" in item:
+        ver = item.get("version")
+        ok(f"L7 {prefix}.version valid", repr(ver)[:40], _is_trimmed_str(ver, no_ws=True),
+           "component version must be trimmed str without whitespace")
+    if "copyright" not in item:
+        return None
+    cp = item.get("copyright")
+    valid = _is_trimmed_str(cp)
+    ok(f"L7 {prefix}.copyright non-empty", repr(cp)[:40], valid, "component copyright must be non-empty str")
+    return cp if valid else None
+
+
+def _check_l11_one_component(slug, item, base_dir, root_lfile, ok):
+    prefix = f"components.{slug}"
+    if not isinstance(item, dict):
+        ok(f"L4 {prefix} is object", type(item).__name__, False)
+        return
+    _reject_forbidden_keys(item, ("notice",), prefix, ok)
+    ok(f"L4 {prefix}.name valid", repr(item.get("name"))[:40], _is_trimmed_str(item.get("name")),
+       "l1.1 component requires explicit non-empty name")
+    lic = item.get("license")
+    ok(f"L4 {prefix}.license valid SPDX", repr(lic)[:40], isinstance(lic, str) and parse_spdx(lic) is not None,
+       "l1.1 component license must be an SPDX string")
+    if "licenseUrl" in item:
+        ok(f"L4 {prefix}.licenseUrl is https://", repr(item.get("licenseUrl"))[:60],
+           is_https_url(item.get("licenseUrl")))
+    cp = _check_l11_comp_meta(item, prefix, ok)
+    if "localLicense" in item:
+        lpath = item.get("localLicense")
+        safe_l = is_safe_relpath(lpath)
+        ok(f"L4 {prefix}.localLicense safe relative path", repr(lpath)[:60], safe_l)
+        if base_dir is not None and safe_l:
+            n_real = _verify_base_file(base_dir, lpath, f"{prefix}.localLicense", ok)
+            if n_real is not None and cp is not None and lpath != root_lfile:
+                _check_notice_copyright(n_real, cp, prefix, ok)
+
+
+def _check_l11_components(doc, base_dir, root_lfile, ok):
+    comps = doc.get("components")
+    if comps is None:
+        return
+    if not isinstance(comps, dict):
+        ok("L4 components is object map", type(comps).__name__, False,
+           "l1.1 components must be a JSON object keyed by slug")
+        return
+    for slug, item in comps.items():
+        if not _is_trimmed_str(slug, no_ws=True):
+            ok("L4 component slug valid", repr(slug)[:40], False, "component key must be non-empty trimmed slug")
+            continue
+        _check_l11_one_component(slug, item, base_dir, root_lfile, ok)
+
+
+# --- Strict legacy l1.0 (isolated for explicit l1.0 manifests only) ---
+
+
+def _check_l10_root(doc, base_dir, ok):
+    _reject_forbidden_keys(doc, ("licenseUrl", "localLicense", "components"), "l1.0", ok)
     lic = doc.get("license")
     ok("L2 license is object", type(lic).__name__, isinstance(lic, dict), "must be {id, url, file}")
     if not isinstance(lic, dict):
         return None
-
     lid = lic.get("id")
     ok("L2 license.id is non-empty str", repr(lid)[:40], isinstance(lid, str) and bool(lid.strip()))
     toks = parse_spdx(lid) if isinstance(lid, str) else None
     ok("L2 license.id valid SPDX", repr(lid)[:40], toks is not None, "invalid SPDX expression")
-
-    lurl = lic.get("url")
-    ok("L2 license.url is https://", repr(lurl)[:60], is_https_url(lurl), "must point to https:// license text")
-
+    ok("L2 license.url is https://", repr(lic.get("url"))[:60], is_https_url(lic.get("url")))
     lfile = lic.get("file")
     safe_file = is_safe_relpath(lfile)
-    ok("L2 license.file is safe relative path", repr(lfile)[:60], safe_file, "must be co-distributed relative file")
+    ok("L2 license.file is safe relative path", repr(lfile)[:60], safe_file)
     if base_dir is not None and safe_file:
         _verify_base_file(base_dir, lfile, "license.file", ok)
     return toks
 
 
-def _check_source(doc, toks, ok):
+def _check_l10_source(doc, toks, ok):
     copyleft = requires_source(toks)
     src = doc.get("source")
     if copyleft:
@@ -185,89 +319,66 @@ def _check_source(doc, toks, ok):
            "corresponding source url must start with https://")
 
 
-def _is_trimmed_str(val, no_ws=False):
-    if not isinstance(val, str) or not val.strip() or val != val.strip():
-        return False
-    return not (no_ws and any(ch.isspace() for ch in val))
-
-
-def _check_identity(doc, schema, ok):
-    need = schema == "l1.1"
-    for key, no_ws in (("name", False), ("version", True)):
-        present = key in doc
-        if need or present:
-            val = doc.get(key)
-            ok(f"L6 {key} valid", repr(val)[:40], _is_trimmed_str(val, no_ws=no_ws),
-               f"l1.1 requires valid {key}")
-    if "copyright" in doc:
-        cp = doc.get("copyright")
-        ok("L6 copyright non-empty", repr(cp)[:40], _is_trimmed_str(cp), "copyright must be non-empty str")
-
-
-def _check_notice_copyright(notice_real, cp, idx, ok):
-    try:
-        with open(notice_real, encoding="utf-8", errors="replace") as fh:
-            text = fh.read()
-    except OSError as exc:
-        ok(f"L7 third_party[{idx}].notice readable", str(exc), False)
-        return
-    ok(f"L7 third_party[{idx}] copyright in notice", cp[:40], cp in text,
-       "notice text must contain declared copyright")
-
-
-def _check_tp_meta(item, prefix, ok):
-    if "version" in item:
-        ver = item.get("version")
-        ok(f"L7 {prefix}.version valid", repr(ver)[:40], _is_trimmed_str(ver, no_ws=True),
-           "third_party.version must be trimmed str without whitespace")
-    cp = None
-    if "copyright" in item:
-        raw_cp = item.get("copyright")
-        valid_cp = _is_trimmed_str(raw_cp)
-        ok(f"L7 {prefix}.copyright non-empty", repr(raw_cp)[:40], valid_cp,
-           "third_party.copyright must be non-empty str")
-        if valid_cp:
-            cp = raw_cp
-    return cp
-
-
-def _check_one_third_party(item, i, base_dir, ok):
+def _check_l10_one_third_party(i, item, base_dir, ok):
     prefix = f"third_party[{i}]"
     if not isinstance(item, dict):
         ok(f"L4 {prefix} is object", type(item).__name__, False)
         return
-    name = item.get("name")
-    ok(f"L4 {prefix}.name non-empty", repr(name)[:40], isinstance(name, str) and bool(name.strip()))
+    ok(f"L4 {prefix}.name non-empty", repr(item.get("name"))[:40], _is_trimmed_str(item.get("name")))
     lic = item.get("license")
     ok(f"L4 {prefix}.license is object", type(lic).__name__, isinstance(lic, dict))
     if isinstance(lic, dict):
         tid = lic.get("id")
         ok(f"L4 {prefix}.license.id valid SPDX", repr(tid)[:40], parse_spdx(tid) is not None)
         if "url" in lic:
-            ok(f"L4 {prefix}.license.url is https://", repr(lic.get("url"))[:60], is_https_url(lic.get("url")))
-    cp = _check_tp_meta(item, prefix, ok)
+            ok(f"L4 {prefix}.license.url is https://", repr(lic.get("url"))[:60],
+               is_https_url(lic.get("url")))
     if "notice" in item:
         npath = item.get("notice")
         safe_n = is_safe_relpath(npath)
         ok(f"L4 {prefix}.notice safe relative path", repr(npath)[:60], safe_n)
         if base_dir is not None and safe_n:
-            n_real = _verify_base_file(base_dir, npath, f"third_party[{i}].notice", ok)
-            if n_real is not None and cp is not None:
-                _check_notice_copyright(n_real, cp, i, ok)
+            _verify_base_file(base_dir, npath, f"{prefix}.notice", ok)
 
 
-def _check_third_party(doc, base_dir, ok):
+def _check_l10_third_party(doc, base_dir, ok):
     tp = doc.get("third_party")
     if tp is None:
         return
-    ok("L4 third_party is array", type(tp).__name__, isinstance(tp, list))
+    if not isinstance(tp, list):
+        ok("L4 third_party is array", type(tp).__name__, False)
+        return
+    for i, item in enumerate(tp):
+        _check_l10_one_third_party(i, item, base_dir, ok)
+
+
+def iter_local_license_files(doc):
+    """Return explicit local license/notice paths declared in `doc`."""
+    if not isinstance(doc, dict):
+        return set()
+    schema = doc.get("schema")
+    if schema == "l1.1":
+        files = {lf} if isinstance((lf := doc.get("localLicense")), str) else set()
+        comps = doc.get("components")
+        if isinstance(comps, dict):
+            files.update(
+                val for item in comps.values()
+                if isinstance(item, dict) and isinstance((val := item.get("localLicense")), str)
+            )
+        return files
+    lic = doc.get("license")
+    files = {lic["file"]} if isinstance(lic, dict) and isinstance(lic.get("file"), str) else set()
+    tp = doc.get("third_party")
     if isinstance(tp, list):
-        for i, item in enumerate(tp):
-            _check_one_third_party(item, i, base_dir, ok)
+        files.update(
+            val for item in tp
+            if isinstance(item, dict) and isinstance((val := item.get("notice")), str)
+        )
+    return files
 
 
-def check(doc, base_dir=None):
-    """Validate `doc` under l1.0/l1.1 invariants L1-L7; return `(results, problems)`."""
+def check(doc, base_dir=None, require_schema=None):
+    """Validate `doc` strictly against `"l1.1"` or `"l1.0"` (no silent downgrade)."""
     results = []
     problems = []
 
@@ -277,16 +388,23 @@ def check(doc, base_dir=None):
             problems.append(f"{label}: {detail}" + (f" -- {why}" if why else ""))
 
     if not isinstance(doc, dict):
-        ok("L1 root is object", type(doc).__name__, False, "rights.json root must be a JSON object")
+        ok("L1 root is object", type(doc).__name__, False, "manifest root must be a JSON object")
         return results, problems
 
     schema = doc.get("schema")
-    ok("L1 schema in ('l1.0', 'l1.1')", repr(schema), schema in SCHEMA_IDS,
-       "schema must equal 'l1.0' or 'l1.1'")
-    _check_identity(doc, schema, ok)
-    toks = _check_license_obj(doc, base_dir, ok)
-    _check_source(doc, toks, ok)
-    _check_third_party(doc, base_dir, ok)
+    allowed = (require_schema,) if require_schema is not None else SCHEMA_IDS
+    ok(f"L1 schema in {allowed}", repr(schema), schema in allowed,
+       f"schema must equal {' or '.join(allowed)}")
+    if schema == "l1.1":
+        toks, root_lfile = _check_l11_root(doc, base_dir, ok)
+        _check_l11_source(doc, toks, ok)
+        _check_l11_components(doc, base_dir, root_lfile, ok)
+    elif schema == "l1.0":
+        toks = _check_l10_root(doc, base_dir, ok)
+        _check_l10_source(doc, toks, ok)
+        _check_l10_third_party(doc, base_dir, ok)
+    else:
+        ok("L2 schema required before license validation", repr(schema), False)
     return results, problems
 
 
@@ -319,27 +437,34 @@ def _good_l11():
         "name": "s26-site",
         "version": "1.0.0",
         "copyright": "Copyright (c) ArchivalEra",
-        "license": {
-            "id": "AGPL-3.0-only",
-            "url": "https://www.gnu.org/licenses/agpl-3.0.html",
-            "file": "LICENSE",
-        },
-        "source": {"url": "https://github.com/ArchivalEra/S26-1_202609"},
-        "third_party": [
-            {
-                "name": "katex",
+        "license": "AGPL-3.0-only",
+        "licenseUrl": "https://www.gnu.org/licenses/agpl-3.0.html",
+        "localLicense": "LICENSE",
+        "source": "https://github.com/ArchivalEra/S26-1_202609",
+        "components": {
+            "site_code": {
+                "name": "S26-1 Site",
+                "version": "1.0.0",
+                "license": "AGPL-3.0-only",
+                "licenseUrl": "https://www.gnu.org/licenses/agpl-3.0.html",
+                "localLicense": "LICENSE",
+                "copyright": "Copyright (c) ArchivalEra",
+            },
+            "katex": {
+                "name": "KaTeX",
                 "version": "0.16.28",
+                "license": "MIT",
+                "licenseUrl": "https://github.com/KaTeX/KaTeX/blob/main/LICENSE",
+                "localLicense": "THIRD_PARTY_LICENSES.txt",
                 "copyright": "Copyright (c) 2013-2020 Khan Academy",
-                "license": {"id": "MIT", "url": "https://opensource.org/license/mit"},
-                "notice": "NOTICE",
-            }
-        ],
+            },
+        },
     }
 
 
 def _selftest_l11_cases(t):
     _, p_ok = check(_good_l11())
-    t("valid l1.1 rights.json -> pass", not p_ok)
+    t("valid strict l1.1 licenses.json -> pass", not p_ok)
 
     for mut, label, want in (
         (lambda d: d.pop("name"), "l1.1 missing name", "L6"),
@@ -347,27 +472,47 @@ def _selftest_l11_cases(t):
         (lambda d: d.pop("version"), "l1.1 missing version", "L6"),
         (lambda d: d.update(version="1.0 0"), "l1.1 whitespace in version", "L6"),
         (lambda d: d.update(copyright=""), "l1.1 empty copyright", "L6"),
-        (lambda d: d["third_party"][0].update(version="0.16 28"), "bad third_party.version", "L7"),
-        (lambda d: d["third_party"][0].update(copyright=""), "empty third_party.copyright", "L7"),
+        (lambda d: d.pop("localLicense"), "l1.1 omitted localLicense (no silent default)", "L2"),
+        (lambda d: d.pop("licenseUrl"), "l1.1 missing licenseUrl", "L2"),
+        (lambda d: d.update(license={"id": "MIT", "url": "https://x.y/m", "file": "LICENSE"}),
+         "l1.1 object license (no mixed l1.0 dialect)", "L2"),
+        (lambda d: d.pop("source"), "l1.1 AGPL missing source", "L3"),
+        (lambda d: d.update(source={"url": "https://github.com/a/b"}),
+         "l1.1 object source (no mixed l1.0 dialect)", "L3"),
+        (lambda d: d.update(third_party=[]), "l1.1 forbidden third_party key", "L1"),
+        (lambda d: d["components"].update(katex=[]), "l1.1 non-object component", "L4"),
+        (lambda d: d["components"]["katex"].pop("name"), "l1.1 component missing name", "L4"),
+        (lambda d: d["components"]["katex"].update(notice="THIRD_PARTY_LICENSES.txt"),
+         "l1.1 component forbidden notice alias", "katex"),
+        (lambda d: d["components"]["katex"].update(version="0.16 28"), "bad components.version", "L7"),
+        (lambda d: d["components"]["katex"].update(copyright=""), "empty components.copyright", "L7"),
     ):
         d = _good_l11()
         mut(d)
         _, probs = check(d)
         t(f"reject ({label}) -> {want}", any(want in p for p in probs))
 
+    _, p_req = check(_good_agpl(), require_schema="l1.1")
+    t("require_schema='l1.1' rejects l1.0 (no silent downgrade)", any("L1" in p for p in p_req))
+
     tmp = tempfile.mkdtemp(prefix="l11-disk-")
     try:
         with open(os.path.join(tmp, "LICENSE"), "w", encoding="utf-8") as fh:
-            fh.write("GNU AFFERO GENERAL PUBLIC LICENSE\n")
-        with open(os.path.join(tmp, "NOTICE"), "w", encoding="utf-8") as fh:
+            fh.write("GNU AFFERO GENERAL PUBLIC LICENSE\nCopyright (C) 2007 FSF\n")
+        with open(os.path.join(tmp, "THIRD_PARTY_LICENSES.txt"), "w", encoding="utf-8") as fh:
             fh.write("Copyright (c) 2013-2020 Khan Academy\n")
         _, p_disk_ok = check(_good_l11(), base_dir=tmp)
-        t("L7 valid l1.1 disk copyright in NOTICE -> pass", not p_disk_ok)
+        t("L7 valid l1.1 disk copyright in notice + FSF root LICENSE -> pass", not p_disk_ok)
 
         bad_cp = _good_l11()
-        bad_cp["third_party"][0]["copyright"] = "Copyright (c) Wrong Entity"
+        bad_cp["components"]["katex"]["copyright"] = "Copyright (c) Wrong Entity"
         _, p_disk_bad = check(bad_cp, base_dir=tmp)
-        t("L7 mismatched copyright in NOTICE -> fail", any("L7" in p for p in p_disk_bad))
+        t("L7 mismatched copyright in notice -> fail", any("L7" in p for p in p_disk_bad))
+
+        with open(os.path.join(tmp, "rights.json"), "w", encoding="utf-8") as fh:
+            fh.write(json.dumps(_good_agpl()))
+        _, p_err = _resolve_manifest_path(None, tmp)
+        t("--base DIR rejects missing licenses.json without rights.json fallback", bool(p_err))
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
 
@@ -384,7 +529,7 @@ def _selftest_disk_cases(t):
             {"name": "preact", "license": {"id": "MIT", "url": "https://opensource.org/license/mit"}, "notice": "NOTICE"}
         ]
         _, p_ok = check(doc_tp, base_dir=tmp)
-        t("L5 valid base dir with LICENSE + NOTICE -> pass", not p_ok)
+        t("L5 valid l1.0 base dir with LICENSE + NOTICE -> pass", not p_ok)
 
         missing_doc = _good_mit()
         missing_doc["license"]["file"] = "MISSING_LICENSE"
@@ -444,14 +589,14 @@ def selftest():
         t(f"SPDX reject: {expr!r}", parse_spdx(expr) is None)
 
     _, p_agpl = check(_good_agpl())
-    t("valid AGPL rights.json -> pass", not p_agpl)
+    t("valid l1.0 AGPL manifest -> pass", not p_agpl)
     _, p_mit = check(_good_mit())
-    t("valid MIT rights.json without source -> pass", not p_mit)
+    t("valid l1.0 MIT manifest without source -> pass", not p_mit)
 
     bad(lambda d: d.pop("schema"), "missing schema", "L1")
     bad(lambda d: d.update(schema="v1.1"), "wrong schema", "L1")
     bad(lambda d: d.pop("license"), "missing license", "L2")
-    bad(lambda d: d.update(license="AGPL-3.0-only"), "string license", "L2")
+    bad(lambda d: d.update(license="AGPL-3.0-only"), "l1.0 string license", "L2")
     bad(lambda d: d["license"].update(id="GPL-3.0-OR-later"), "hyphen OR trap", "L2")
     bad(lambda d: d["license"].update(url="http://gnu.org/agpl"), "plain http license.url", "L2")
     bad(lambda d: d["license"].update(url="https://"), "bare https:// license.url", "L2")
@@ -478,43 +623,47 @@ def selftest():
     return EXIT_OK if failed == 0 else EXIT_RED
 
 
+def _resolve_manifest_path(manifest_path, base_dir):
+    if manifest_path is not None:
+        return manifest_path, None
+    if base_dir is None:
+        return None, "missing manifest path"
+    cand = os.path.join(base_dir, DEFAULT_LICENSE_MANIFEST)
+    legacy = os.path.join(base_dir, LEGACY_RIGHTS_MANIFEST)
+    if os.path.isfile(legacy):
+        return None, "deprecated rights.json found in directory; remove rights.json and use licenses.json"
+    if not os.path.isfile(cand):
+        return None, f"missing {DEFAULT_LICENSE_MANIFEST} in {base_dir}"
+    return cand, None
+
+
 def _parse_cli_args(argv):
-    if "--base" not in argv:
-        return argv[0], None
-    idx = argv.index("--base")
-    if idx + 1 >= len(argv):
+    base_dir = None
+    pos = []
+    i = 0
+    while i < len(argv):
+        if argv[i] == "--base":
+            if i + 1 >= len(argv):
+                return None, None
+            base_dir = argv[i + 1]
+            i += 2
+        else:
+            pos.append(argv[i])
+            i += 1
+    if len(pos) > 1 or (not pos and base_dir is None):
         return None, None
-    return argv[0], argv[idx + 1]
+    return (pos[0] if pos else None), base_dir
 
 
 def _load_json_file(path):
-    if not os.path.isfile(path):
-        print(f"FATAL: missing file {path}", file=sys.stderr)
-        return None
     try:
         with open(path, encoding="utf-8") as fh:
-            return json.load(fh)
+            return json.load(fh), None
     except (OSError, ValueError) as exc:
-        print(f"FATAL: invalid JSON in {path}: {exc}", file=sys.stderr)
-        return None
+        return None, str(exc)
 
 
-def main(argv):
-    if not argv:
-        print(__doc__)
-        return EXIT_USAGE
-    if "--selftest" in argv:
-        return selftest()
-
-    path, base_dir = _parse_cli_args(argv)
-    if path is None:
-        print("FATAL: --base requires a directory argument", file=sys.stderr)
-        return EXIT_USAGE
-    doc = _load_json_file(path)
-    if doc is None:
-        return EXIT_RED
-
-    results, problems = check(doc, base_dir=base_dir)
+def _print_report(results, problems):
     for label, detail, ok_ in results:
         print(f"{'PASS' if ok_ else 'fail'} | {label}" + (f" :: {detail}" if detail else ""))
     if problems:
@@ -523,6 +672,42 @@ def main(argv):
             print(f"  - {p}", file=sys.stderr)
     n_ok = sum(1 for _, _, ok_ in results if ok_)
     print(f"\n=== {n_ok} PASS / {len(results) - n_ok} FAIL ===")
+
+
+def _check_legacy_filename_mismatch(manifest_path, doc):
+    if (
+        os.path.basename(manifest_path) == LEGACY_RIGHTS_MANIFEST
+        and isinstance(doc, dict)
+        and doc.get("schema") != "l1.0"
+    ):
+        return "rights.json only supports legacy schema 'l1.0'; l1.1 must use licenses.json"
+    return None
+
+
+def main(argv):
+    if not argv:
+        print(__doc__)
+        return EXIT_USAGE
+    if "--selftest" in argv:
+        return selftest()
+    raw_path, base_dir = _parse_cli_args(argv)
+    if raw_path is None and base_dir is None:
+        print("FATAL: provide <licenses.json> or --base DIR", file=sys.stderr)
+        return EXIT_USAGE
+    manifest_path, path_err = _resolve_manifest_path(raw_path, base_dir)
+    if path_err:
+        print(f"FATAL: {path_err}", file=sys.stderr)
+        return EXIT_RED
+    doc, err = _load_json_file(manifest_path)
+    if err is not None:
+        print(f"FATAL: cannot read {manifest_path}: {err}", file=sys.stderr)
+        return EXIT_RED
+    fname_err = _check_legacy_filename_mismatch(manifest_path, doc)
+    if fname_err:
+        print(f"FATAL: {fname_err}", file=sys.stderr)
+        return EXIT_RED
+    results, problems = check(doc, base_dir=base_dir)
+    _print_report(results, problems)
     return EXIT_OK if not problems else EXIT_RED
 
 
