@@ -6,7 +6,7 @@ ORT runs upstream in CI/source gates (`tools/ort/`, `tools/check-ort.py`); this 
 stays a strict sub-second offline check on the final release `dist/` directory so manual
 tampering or CI bypasses cannot ship.
 No waivers and no silent downgrade:
-  - Requires `licenses.json` with exact `"schema": "l2"` passing L1-L8 (SPDX + ORT
+  - Requires `licenses.json` with exact `"schema": "l2.1"` passing L1-L8 (SPDX + ORT
     `license-classifications.yml` + OSADL compatibility matrix, ZERO waivers/resolutions).
   - Forbids `rights.json`, `right.json`, `right-dist.json`, `waivers.json`, `.ort.yml`,
     `resolutions.yml`, `SHA256SUMS*`, detached signature artifacts (`*.sig`, `*.minisig`,
@@ -170,7 +170,7 @@ def _make_valid_release(base, copyleft=True, with_components=True):
     doc = _L2._good_polymath_l2()
     if not copyleft:
         doc = {
-            "schema": "l2", "name": "mit-tool", "version": "1.0.0",
+            "schema": "l2.1", "name": "mit-tool", "version": "1.0.0",
             "license": "MIT", "licenseUrl": "https://spdx.org/licenses/MIT.html",
             "localLicense": "LICENSE",
         }
@@ -230,15 +230,19 @@ def _selftest_r2_r3(t):
     _run_case(t, lambda d: os.unlink(os.path.join(d, LICENSES_NAME)), "missing licenses.json", "R2")
     _run_case(t, lambda d: _write_file(d, LICENSES_NAME, "{bad"), "invalid JSON licenses.json", "R2")
     _run_case(t, lambda d: _write_file(d, LICENSES_NAME, json.dumps({
+        "schema": "l2", "name": "x", "version": "1.0.0", "localLicense": "LICENSE",
+        "license": "MIT", "licenseUrl": "https://spdx.org/licenses/MIT.html",
+    })), "reject l2 inside v2.1 (no silent downgrade)", "R2")
+    _run_case(t, lambda d: _write_file(d, LICENSES_NAME, json.dumps({
         "schema": "l1.1", "name": "x", "version": "1.0.0", "localLicense": "LICENSE",
         "license": "MIT", "licenseUrl": "https://spdx.org/licenses/MIT.html",
-    })), "reject l1.1 inside v2 (no silent downgrade)", "R2")
+    })), "reject l1.1 inside v2.1 (no silent downgrade)", "R2")
     _run_case(t, lambda d: _write_file(d, LICENSES_NAME, json.dumps({
-        "schema": "l2", "name": "x", "version": "1.0.0",
+        "schema": "l2.1", "name": "x", "version": "1.0.0",
         "license": "MIT", "licenseUrl": "https://spdx.org/licenses/MIT.html",
     })), "omitted localLicense", "R2")
     _run_case(t, lambda d: _write_file(d, LICENSES_NAME, json.dumps({
-        "schema": "l2", "name": "x", "version": "1.0.0", "localLicense": "sub/LICENSE",
+        "schema": "l2.1", "name": "x", "version": "1.0.0", "localLicense": "sub/LICENSE",
         "license": "MIT", "licenseUrl": "https://spdx.org/licenses/MIT.html",
     })), "nested localLicense path in flat release", "R2")
     _run_case(t, lambda d: _write_file(d, "THIRD_PARTY_LICENSES.txt", "wrong text\n"),

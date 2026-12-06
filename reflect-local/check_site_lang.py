@@ -38,8 +38,8 @@ EMOJI = re.compile(
 CIRCLED = re.compile(r"[\u2460-\u24FF\u2776-\u2793]")
 
 AUTHORITY = frozenset({
-    "2026-11-29-release-contract-v2.md",
-    "2026-11-29-license-contract-l2.md",
+    "2026-12-06-release-contract-v2.1.md",
+    "2026-12-06-license-contract-l2.1.md",
 })
 DEPRECATED_MARK = re.compile(r"(DEPRECATED|SUPERSEDED IN PART)")
 
@@ -49,8 +49,8 @@ EXPECTED_ARTIFACT = frozenset({
     "catalogue.json",
     "sources.json",
     "LICENSE",
-    "contract/2026-11-29-license-contract-l2.md",
-    "contract/2026-11-29-release-contract-v2.md",
+    "contract/2026-12-06-license-contract-l2.1.md",
+    "contract/2026-12-06-release-contract-v2.1.md",
 })
 
 
@@ -261,7 +261,7 @@ def check_catalogue_bases(cat_path, attempts=2):
         return ["H7 catalogue has zero releases"]
     dead = []
     for r in rel:
-        probe_name = "licenses.json" if r.get("contract") == "v2" else "manifest.json"
+        probe_name = "licenses.json" if r.get("contract") in ("v2", "v2.1") else "manifest.json"
         ok, code = _probe_base_url((r.get("base") or "") + probe_name, attempts)
         if not ok:
             dead.append((r.get("id", "?"), code))

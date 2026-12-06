@@ -31,8 +31,8 @@ CHANNELS_SRC = os.path.join(HERE, "site", "channels.json")
 
 # 发布到站点的现行权威契约文档；历史契约留在仓库追溯，不上站。
 PUBLISHED_SPECS = (
-    "2026-11-29-license-contract-l2.md",
-    "2026-11-29-release-contract-v2.md",
+    "2026-12-06-license-contract-l2.1.md",
+    "2026-12-06-release-contract-v2.1.md",
 )
 CATALOGUE_NAME = "catalogue.json"
 SOURCES_NAME = "sources.json"
@@ -64,6 +64,13 @@ def _validate_v2_fields(e):
             or not apath.endswith("/attestation.sigstore.json")
             or ".." in apath.split("/") or "//" in apath):
         raise ValueError("v2 条目 attestationPath 非法（须落 attestations/.../attestation.sigstore.json）: %r" % (apath,))
+    status = e.get("status")
+    if status is not None and status not in ("retracted", "superseded"):
+        raise ValueError("v2 条目 status 非法: %r" % (status,))
+    if status == "superseded":
+        sby = e.get("supersededBy")
+        if not isinstance(sby, str) or not sby.strip() or any(c.isspace() for c in sby):
+            raise ValueError("superseded 条目缺合法 supersededBy: %r" % (sby,))
 
 
 def _validate_base_urls(e):
@@ -88,7 +95,7 @@ def validate_release(e, seen_ids):
         raise ValueError("id 重复: %r" % rid)
     seen_ids.add(rid)
     _validate_base_urls(e)
-    if e.get("contract") == "v2":
+    if e.get("contract") in ("v2", "v2.1"):
         _validate_v2_fields(e)
 
 
@@ -259,13 +266,27 @@ def _lic_cell(e):
     return txt
 
 
+def _release_badges(e):
+    parts = []
+    if e.get("contract") in ("v2", "v2.1"):
+        parts.append("[attestation]")
+    if e.get("slsaVerified"):
+        parts.append("[SLSA]")
+    st = e.get("status")
+    if st == "retracted":
+        parts.append("[retracted]")
+    elif st == "superseded":
+        parts.append("[superseded by %s]" % html.escape(str(e.get("supersededBy") or "?")))
+    return (" " + " ".join('<span class="m">%s</span>' % p for p in parts)) if parts else ""
+
+
 def _render_releases(releases):
     if not releases:
         return '<tr><td colspan="2">(no releases yet)</td></tr>'
     rows = []
     for e in releases:
-        target = "licenses.json" if e.get("contract") == "v2" else "manifest.json"
-        seal = ' <span class="m">[attestation]</span>' if e.get("contract") == "v2" else ""
+        target = "licenses.json" if e.get("contract") in ("v2", "v2.1") else "manifest.json"
+        seal = _release_badges(e)
         rows.append(
             '<tr><td><a href="%s%s"><code>%s</code></a>%s</td><td>%s</td></tr>'
             % (html.escape(e["base"]), target, html.escape(e["id"]), seal, _lic_cell(e))
@@ -361,8 +382,8 @@ pre { font-family:monospace; background:#f4f4f8; border:1px solid #999;
     <div class="block">
       <div class="caption">Contract</div>
       <div class="content"><ul class="menu">
-        <li><a href="contract/2026-11-29-license-contract-l2.md">l2 &mdash; L1&ndash;L8</a></li>
-        <li><a href="contract/2026-11-29-release-contract-v2.md">v2 &mdash; R1&ndash;R5</a></li>
+        <li><a href="contract/2026-12-06-license-contract-l2.1.md">l2.1 &mdash; L1&ndash;L8</a></li>
+        <li><a href="contract/2026-12-06-release-contract-v2.1.md">v2.1 &mdash; R1&ndash;R5</a></li>
       </ul></div>
     </div>
     <div class="block">
@@ -410,17 +431,19 @@ pre { font-family:monospace; background:#f4f4f8; border:1px solid #999;
       <div class="caption"><a name="docs" style="color:#fff">Contract</a></div>
       <div class="content">
         <p><b>Two documents.</b>
-           <a href="contract/2026-11-29-license-contract-l2.md">l2</a> defines the strict
-           <code>licenses.json</code> (<code>schema: "l2"</code>) contract paired with
-           root <code>LICENSE</code> (banning custom <code>waivers.json</code> and
-           delegating governance to ORT ScanCode-backed
-           <code>license-classifications.yml</code>, <code>evaluator.rules.kts</code>,
-           OSADL compatibility, immutable copyleft <code>source</code> tags, and
-           closed keys; L1&ndash;L8, zero silent downgrade).
-           <a href="contract/2026-11-29-release-contract-v2.md">v2</a> defines the
+           <a href="contract/2026-12-06-license-contract-l2.1.md">l2.1</a> defines the
+           distribution-agnostic, closed-schema <code>licenses.json</code>
+           (<code>schema: "l2.1"</code>) contract paired with root <code>LICENSE</code>
+           (banning custom <code>waivers.json</code>, delegating governance to ORT
+           ScanCode-backed <code>license-classifications.yml</code>,
+           <code>evaluator.rules.kts</code>, OSADL compatibility, ORT-driven copyleft
+           <code>source</code> pinning, mandatory component <code>localLicense</code>, and
+           <code>code</code>/<code>data</code>/<code>font</code>/<code>media</code> kinds;
+           L1&ndash;L8, zero silent downgrade).
+           <a href="contract/2026-12-06-release-contract-v2.1.md">v2.1</a> defines the
            un-chunked GitHub Immutable Release + offline Sigstore Bundle v0.3 release
-           attestation + ORT-gated <code>l2</code> contract (R1&ndash;R5, catalogue-cached
-           <code>attestation.sigstore.json</code> and <code>trusted_root.jsonl</code>,
+           attestation + ORT-gated <code>l2.1</code> contract (R1&ndash;R5, catalogue-cached
+           <code>attestation.sigstore.json</code> and append-only <code>trusted_root.jsonl</code>,
            zero detached checksum/signature/waiver files), delegating download acceleration to
            consumer mirrors.</p>
       </div>
@@ -597,10 +620,22 @@ def selftest():
 
     ok("校验：合法条目通过", lambda: (validate_release(
         {"id": "a/b@1.0", "base": HTTPS + "x/y/releases/download/t/"}, seen), True)[1])
-    ok("校验：合法 v2 Immutable + attestation 条目通过", lambda: (validate_release(
-        {"id": "a/v2@1.0", "contract": "v2", "base": HTTPS + "x/y/releases/download/t/",
+    ok("校验：合法 v2.1 Immutable + attestation 条目通过", lambda: (validate_release(
+        {"id": "a/v2@1.0", "contract": "v2.1", "base": HTTPS + "x/y/releases/download/t/",
          "immutable": True, "commitSha": "a" * 40,
          "attestationPath": "attestations/a/v2/v1.0/attestation.sigstore.json"}, set()), True)[1])
+    ok("校验：合法 v2.1 superseded 条目通过 + 渲染英文徽标", lambda: (validate_release(
+        {"id": "a/v2@1.0", "contract": "v2.1", "base": HTTPS + "x/y/releases/download/t/",
+         "immutable": True, "commitSha": "a" * 40, "status": "superseded", "supersededBy": "v1.1",
+         "attestationPath": "attestations/a/v2/v1.0/attestation.sigstore.json"}, set()),
+        "[superseded by v1.1]" in _render_releases([{
+            "id": "a/v2@1.0", "contract": "v2.1", "base": HTTPS + "x/",
+            "status": "superseded", "supersededBy": "v1.1",
+        }]))[1])
+    must_raise("校验：v2 superseded 缺 supersededBy 拒", lambda: validate_release(
+        {"id": "a/v2sup@1.0", "contract": "v2", "base": HTTPS + "x/",
+         "immutable": True, "commitSha": "a" * 40, "status": "superseded",
+         "attestationPath": "attestations/a/v2sup/v1.0/attestation.sigstore.json"}, set()))
     must_raise("校验：v2 immutable!=True 拒", lambda: validate_release(
         {"id": "a/v2bad@1.0", "contract": "v2", "base": HTTPS + "x/",
          "immutable": False, "commitSha": "a" * 40,

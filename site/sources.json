@@ -1,26 +1,26 @@
 {
  "schema": 1,
- "_why": "订阅清单：只记哪些仓的 Immutable Release 进 catalogue（contract: v2），不记 tag / base / sha —— 那些每次从 release 现读并按 R1-R5 离线验签。",
+ "_why": "订阅清单：只记哪些仓的 Immutable Release 进 catalogue（contract: v2.1），不记 tag / base / sha —— 那些每次从 release 现读并按 R1-R5 离线验签。",
  "sources": [
   {
    "repo": "ArchivalEra/Octave-Extra-Content",
    "kind": "forge",
-   "contract": "v2"
+   "contract": "v2.1"
   },
   {
    "repo": "ArchivalEra/LLVM-wasm",
    "kind": "toolchain",
-   "contract": "v2"
+   "contract": "v2.1"
   },
   {
    "repo": "ArchivalEra/Octave-Full-Wasm",
    "kind": "engine",
-   "contract": "v2"
+   "contract": "v2.1"
   },
   {
    "repo": "ArchivalEra/OpenModelica-Full-Wasm",
    "kind": "engine",
-   "contract": "v2"
+   "contract": "v2.1"
   }
  ]
 }

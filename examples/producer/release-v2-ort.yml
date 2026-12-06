@@ -1,12 +1,14 @@
-# TEMPLATE — Producer CI Workflow for Contract v2 / License l2 + ORT
+# TEMPLATE — Producer CI Workflow for Contract v2.1 / License l2.1 + ORT
 #
 # Full 6-stage pipeline with zero manual human license guesswork and zero waivers:
-#   1. Assemble expanded patched source tree (`third_party/` + `patches/`)
+#   1. Assemble expanded patched source tree (`third_party/` + `patches/`) and optional
+#      deterministic source archive (`<name>-<version>-src.tar.gz`) in `dist/`
 #   2. Run ORT (`analyze` + `scan` + `evaluate`) with Static-Contract's `.rules.kts`,
 #      `license-classifications.yml`, and repo `.ort.yml` / `resolutions.yml`
-#   3. Adapter emits compliance assets (`licenses.json` schema=l2 + LICENSE / notice files)
+#   3. Adapter emits compliance assets (`licenses.json` schema=l2.1 + LICENSE / notice files)
 #   4. 0.1s pure offline Python release gate (`tools/check-release-v2.py --base dist/`)
-#   5. Publish GitHub Immutable Release (`gh release create --immutable`)
+#   5. Atomic Draft -> Upload -> Optional SLSA Provenance -> Publish Immutable Release
+#      (Repository MUST already be public before publishing so GitHub signs with public Sigstore)
 #   6. Static-Contract `scripts/sync-catalogue.py` verifies attestation.sigstore.json offline
 
 name: release-v2-ort-template
@@ -34,7 +36,7 @@ jobs:
       # 1. Build / assemble expanded patched source tree (third_party/ + patches/)
       - name: Prepare expanded patched source tree & release payloads
         run: |
-          echo "<PLACEHOLDER: apply patches/ onto third_party/ in src-expanded/ and build assets into dist/>"
+          echo "<PLACEHOLDER: apply patches/ onto third_party/ in src-expanded/, pack deterministic -src.tar.gz & payloads into dist/>"
 
       # 2. ORT source + dependency compliance gate (Analyze -> Scan -> Evaluate, using repo .ort.yml / resolutions.yml)
       - name: Run ORT Analyze + Scan + Evaluate
@@ -53,22 +55,31 @@ jobs:
                 --license-classifications-file /ort-config/license-classifications.yml
             '
 
-      # 3. Adapter: generate licenses.json (schema: "l2") from verified ORT output
+      # 3. Adapter: generate licenses.json (schema: "l2.1") from verified ORT output
       - name: Generate compliance assets from ORT result
         run: |
           python3 /tmp/contract/tools/check-ort.py \
             --emit-l2 /tmp/ort-out/eval/evaluation-result.json \
             --license-url "https://spdx.org/licenses/AGPL-3.0-or-later.html" \
             --local-license LICENSE \
+            --third-party-license THIRD_PARTY_LICENSES.txt \
             --out dist/licenses.json
 
       # 4. 0.1s pure offline pre-publish gate on staged dist/ (guards manual edits/bypass)
-      - name: Verify staged v2 release directory (R1-R4 + l2 L1-L8)
+      - name: Verify staged v2.1 release directory (R1-R4 + l2.1 L1-L8)
         run: python3 /tmp/contract/tools/check-release-v2.py --base dist/
 
-      # 5. Publish GitHub Immutable Release (gh >= 2.102 generates release attestation automatically)
-      - name: Create Immutable Release
+      # 5a. Optional (recommended): attach SLSA Build Provenance (https://slsa.dev/provenance/v1)
+      # - name: Attest Build Provenance (SLSA v1)
+      #   uses: actions/attest-build-provenance@v2
+      #   with:
+      #     subject-path: 'dist/*'
+
+      # 5b. Atomic Draft -> Upload -> Publish (avoids burning immutable tag on partial upload failures)
+      - name: Publish Immutable Release via Draft
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "${GITHUB_REF_NAME}" dist/* --immutable --verify-tag
+          gh release create "${GITHUB_REF_NAME}" --draft --title "${GITHUB_REF_NAME}" --verify-tag
+          gh release upload "${GITHUB_REF_NAME}" dist/* --clobber
+          gh release edit "${GITHUB_REF_NAME}" --draft=false

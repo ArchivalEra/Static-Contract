@@ -1,6 +1,10 @@
 # Release Contract v2 (Un-chunked Immutable Release + l2 + ORT)
 
-> **Status**: **Final Authority** (2026-11-29) for un-chunked single-file releases (`contract: "v2"`), paired with [`2026-11-29-license-contract-l2.md`](2026-11-29-license-contract-l2.md) (`schema: "l2"`). Pre-`v2` chunked contracts and `l1.0` have been retired.
+> ## DEPRECATED — historical archive, superseded by [`2026-12-06-release-contract-v2.1.md`](2026-12-06-release-contract-v2.1.md)
+>
+> Archived on 2026-12-06; do not implement new releases from it.
+
+> **Status**: **Historical** (2026-11-29) for un-chunked single-file releases (`contract: "v2"`), paired with [`2026-11-29-license-contract-l2.md`](2026-11-29-license-contract-l2.md) (`schema: "l2"`). Pre-`v2` chunked contracts and `l1.0` have been retired.
 > Implementation:
 >   - CI / Source Gate Layer: ORT (`tools/ort/`, `tools/check-ort.py`, repo `.ort.yml`) — see `examples/producer/release-v2-ort.yml`.
 >   - 0.1s Offline Release Fast Gate: `tools/check-release-v2.py` (R1-R4, pure offline Python, zero JVM/Docker).

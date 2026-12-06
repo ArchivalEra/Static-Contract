@@ -1,6 +1,10 @@
 # License Distribution Contract l2 (ORT + OSADL Policy)
 
-> **Status**: **Final Authority** (2026-11-29) for un-chunked `v2` releases (`schema: "l2"`), superseding `l1.0` (`rights.json`) and retired `l1.1`.
+> ## DEPRECATED — historical archive, superseded by [`2026-12-06-license-contract-l2.1.md`](2026-12-06-license-contract-l2.1.md)
+>
+> Archived on 2026-12-06; do not implement new releases from it.
+
+> **Status**: **Historical** (2026-11-29) for un-chunked `v2` releases (`schema: "l2"`), superseding `l1.0` (`rights.json`) and retired `l1.1`.
 > Implementation:
 >   - CI / Source Gate Layer: ORT policy `tools/ort/evaluator.rules.kts`, ScanCode-backed `tools/ort/license-classifications.yml`, repo `.ort.yml` / `resolutions.yml`, and bridge/adapter `tools/check-ort.py`.
 >   - 0.1s Offline Validator Layer: `tools/check-license-l2.py` (invariants L1-L8, zero third-party dependencies, zero network, no custom `waivers.json`).

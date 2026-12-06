@@ -4,7 +4,7 @@
   "local_scripts": {
     "reflect-local/check_catalogue.py": "8ede2b8a579c4ea27adabf9d2dea43ba80b7cefa7640b7af84d892909d49ad7a",
     "reflect-local/check_site_build.py": "1e48f6aa1483e1b0541e88c8ee627aa2639b84b057d57e18f90ed1cd8e1b6c71",
-    "reflect-local/check_site_lang.py": "28b2902890eee1e5880668268dd19d0966b49761b80e9e8ba259ab3f05f776a2",
+    "reflect-local/check_site_lang.py": "13d475efd6e3df6bc4df2ecea903ff8fe7005f41c2667f0737d4f0515f45aa18",
     "reflect-local/hook.py": "0c0b7e7d8dd7eec0e493ce2823dfe262e67170009ef8f52d55530f44a949a87c",
     "reflect-local/measure_static_contract.py": "08e0612fe42f9e691dd0f84a70f8bc70af7869eba70f44d7b1557ad98bc25c94",
     "reflect-local/principles.json": "bef4ca735dcd8a044e41b8d216732d3103da8790950b16a642f4b41fc920b2b1"
@@ -50,6 +50,12 @@
       "body_sha256": "17df8e6f149776e585270257d7cb0dc8c1616b10eddc4e822102b1b0ebd10888",
       "settling": "`python3 tools/check-license-l2.py --selftest` -- rc=0 => 闭集 schema=l2、不可变 Copyleft source、废除自制 waivers.json 与 ORT+OSADL L1-L8 校验器全绿；rc!=0 => 自证未通过",
       "sha256": "4e1725e90fcf8d794f759085171c6f63865af2fe13321165d7b800b3ee25d401",
+      "status": "ready-for-human"
+    },
+    "questions/09-l2-v2-hardening-and-web-profile.md": {
+      "body_sha256": "1f0f93ba6b4eed05dc54732609e690df4561a82b0e1e638db20a316192de1733",
+      "settling": "`python3 tools/check-license-l2.py --selftest && python3 tools/check-release-v2.py --selftest && python3 tools/check-ort.py --selftest && python3 scripts/sync-catalogue.py --selftest && python3 scripts/build-site.py --selftest` -- rc=0 => l2.1/v2.1 升级与 P0-P2 全量加固规范及工具链自证全绿；rc!=0 => 自证未通过",
+      "sha256": "1566677342c53ae8167771384ba8e0bef56303edd15bdfe77df5e839ae320764",
       "status": "ready-for-human"
     }
   },

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """catalogue 严格派生：坏 release **从未上架**（客户端零错误处理）。
 
-支持 `contract: "v2"`（R1-R5）：基于 GitHub Immutable Releases (`immutable: true`) +
+支持 `contract: "v2.1"`（R1-R5）：基于 GitHub Immutable Releases (`immutable: true`) +
 `in-toto.io/attestation/release/v0.2` Sigstore Bundle v0.3 离线验签（含 GitHub
 RFC 3161 TSA 时间戳、CA 链、`SAN URI == "https://dotcom.releases.github.com"`
 与 `pkg:github/<owner>/<repo>@<tag>` 精确字面绑定、asset 全量双射及 `l2` L1-L8），
@@ -37,10 +37,12 @@ LICENSES_NAME = "licenses.json"
 BUNDLE_MEDIA_TYPE = "application/vnd.dev.sigstore.bundle.v0.3+json"
 INTOTO_STATEMENT_TYPE = "https://in-toto.io/Statement/v1"
 RELEASE_PREDICATE_TYPE = "https://in-toto.io/attestation/release/v0.2"
+SLSA_PREDICATE_TYPE = "https://slsa.dev/provenance/v1"
 GITHUB_RELEASE_SAN_URI = "https://dotcom.releases.github.com"
 HTTPS_PREFIX = "https://"
 SHA256_PREFIX = "sha256:"
 MIRROR = os.environ.get("SC_MIRROR", "https://static.isui.ren")
+EXPIRES_DAYS = 7
 
 
 def _load_tool(name, path):
@@ -356,13 +358,15 @@ def verify_rfc3161_timestamp(ts_der, dsse_sig_bytes, tsa_entries):
     return gen_time
 
 
-def _check_san_uri_exact(leaf_cert, expected_uri):
+def _check_san_uri_match(leaf_cert, expected_uri=None, pattern=None):
     from cryptography import x509
 
     san = leaf_cert.extensions.get_extension_for_class(x509.SubjectAlternativeName).value
     uris = san.get_values_for_type(x509.UniformResourceIdentifier)
-    if expected_uri not in uris:
+    if expected_uri is not None and expected_uri not in uris:
         raise ValueError(f"certificate SAN URI missing exact literal {expected_uri!r}: got {uris!r}")
+    if pattern is not None and not any(pattern.fullmatch(u) for u in uris):
+        raise ValueError(f"certificate SAN URI failed workflow pattern {pattern.pattern!r}: got {uris!r}")
 
 
 def _record_asset_subject(asset_digests, name, sha2):
@@ -400,42 +404,65 @@ def _extract_bundle_subjects(stmt, repo, tag, expected_commit_sha):
     return asset_digests, commit_sha
 
 
-def verify_sigstore_release_bundle(bundle, roots, repo, tag, expected_commit_sha=None):
-    """R5: offline verify GitHub Release Attestation bundle; return `(asset_digests, commit_sha, err)`."""
+def _verify_bundle_crypto(bundle, roots, expected_san=None, san_pattern=None):
     from cryptography import x509
     from cryptography.x509.oid import ExtendedKeyUsageOID
 
+    if bundle.get("mediaType") != BUNDLE_MEDIA_TYPE:
+        raise ValueError(f"invalid bundle mediaType: {bundle.get('mediaType')!r}")
+    dsse = bundle.get("dsseEnvelope") or {}
+    sigs = dsse.get("signatures") or []
+    if dsse.get("payloadType") != "application/vnd.in-toto+json" or not sigs:
+        raise ValueError("invalid dsseEnvelope payloadType or empty signatures")
+    payload_bytes = base64.b64decode(dsse["payload"])
+    sig_bytes = base64.b64decode(sigs[0]["sig"])
+    vm = bundle.get("verificationMaterial") or {}
+    tss = (vm.get("timestampVerificationData") or {}).get("rfc3161Timestamps") or []
+    if not tss:
+        raise ValueError("missing GitHub RFC3161 timestamp in bundle")
+    gen_time = verify_rfc3161_timestamp(base64.b64decode(tss[0]["signedTimestamp"]), sig_bytes, roots["tsas"])
+    leaf = x509.load_der_x509_certificate(base64.b64decode(vm["certificate"]["rawBytes"]))
+    ca_roots = [c for e in roots["cas"] for c in e["certs"] if _in_valid_for(gen_time, e)]
+    if not ca_roots:
+        raise ValueError("no trusted Fulcio/GitHub CA root valid at timestamp")
+    _verify_x509_at(leaf, [], ca_roots, gen_time, ExtendedKeyUsageOID.CODE_SIGNING)
+    _check_san_uri_match(leaf, expected_uri=expected_san, pattern=san_pattern)
+    ptype = dsse["payloadType"].encode("ascii")
+    pae = (b"DSSEv1 " + str(len(ptype)).encode("ascii") + b" " + ptype + b" "
+           + str(len(payload_bytes)).encode("ascii") + b" " + payload_bytes)
+    _verify_key_sig(leaf.public_key(), sig_bytes, pae, hash_name="sha256")
+    return json.loads(payload_bytes.decode("utf-8"))
+
+
+def verify_sigstore_release_bundle(bundle, roots, repo, tag, expected_commit_sha=None):
+    """R5: offline verify GitHub Release Attestation bundle; return `(asset_digests, commit_sha, err)`."""
     try:
-        if bundle.get("mediaType") != BUNDLE_MEDIA_TYPE:
-            return None, None, f"invalid bundle mediaType: {bundle.get('mediaType')!r}"
-        dsse = bundle.get("dsseEnvelope") or {}
-        sigs = dsse.get("signatures") or []
-        if dsse.get("payloadType") != "application/vnd.in-toto+json" or not sigs:
-            return None, None, "invalid dsseEnvelope payloadType or empty signatures"
-        payload_bytes = base64.b64decode(dsse["payload"])
-        sig_bytes = base64.b64decode(sigs[0]["sig"])
-
-        vm = bundle.get("verificationMaterial") or {}
-        tss = (vm.get("timestampVerificationData") or {}).get("rfc3161Timestamps") or []
-        if not tss:
-            return None, None, "missing GitHub RFC3161 timestamp in bundle"
-        gen_time = verify_rfc3161_timestamp(base64.b64decode(tss[0]["signedTimestamp"]), sig_bytes, roots["tsas"])
-
-        leaf = x509.load_der_x509_certificate(base64.b64decode(vm["certificate"]["rawBytes"]))
-        ca_roots = [c for e in roots["cas"] for c in e["certs"] if _in_valid_for(gen_time, e)]
-        if not ca_roots:
-            return None, None, "no trusted Fulcio/GitHub CA root valid at timestamp"
-        _verify_x509_at(leaf, [], ca_roots, gen_time, ExtendedKeyUsageOID.CODE_SIGNING)
-        _check_san_uri_exact(leaf, GITHUB_RELEASE_SAN_URI)
-
-        ptype = dsse["payloadType"].encode("ascii")
-        pae = b"DSSEv1 " + str(len(ptype)).encode("ascii") + b" " + ptype + b" " + str(len(payload_bytes)).encode("ascii") + b" " + payload_bytes
-        _verify_key_sig(leaf.public_key(), sig_bytes, pae, hash_name="sha256")
-        stmt = json.loads(payload_bytes.decode("utf-8"))
+        stmt = _verify_bundle_crypto(bundle, roots, expected_san=GITHUB_RELEASE_SAN_URI)
         digests, commit_sha = _extract_bundle_subjects(stmt, repo, tag, expected_commit_sha)
         return digests, commit_sha, None
     except Exception as exc:                                    # noqa: BLE001
         return None, None, f"{type(exc).__name__}: {exc}"
+
+
+def verify_slsa_provenance_bundle(bundle, roots, repo, tag, attested_assets):
+    """R5 optional SLSA v1: verify workflow SAN + subject digests match `attested_assets`."""
+    try:
+        san_pat = re.compile(
+            rf"^https://github\.com/{re.escape(repo)}/\.github/workflows/[^@]+@refs/tags/{re.escape(tag)}$"
+        )
+        stmt = _verify_bundle_crypto(bundle, roots, san_pattern=san_pat)
+        if stmt.get("_type") != INTOTO_STATEMENT_TYPE:
+            return f"unexpected SLSA _type: {stmt.get('_type')!r}"
+        if stmt.get("predicateType") != SLSA_PREDICATE_TYPE:
+            return f"unexpected SLSA predicateType: {stmt.get('predicateType')!r}"
+        slsa_digests = {}
+        for s in stmt.get("subject") or []:
+            if isinstance((n := s.get("name")), str) and "sha256" in (dig := s.get("digest") or {}):
+                _record_asset_subject(slsa_digests, n, dig["sha256"])
+        missing = [n for n, h in attested_assets.items() if slsa_digests.get(n) != h]
+        return f"SLSA subjects mismatch: {', '.join(missing[:4])}" if missing else None
+    except Exception as exc:                                    # noqa: BLE001
+        return f"{type(exc).__name__}: {exc}"
 
 
 # ── v2 发布验签 + L1-L8 (R5) ──────────────────────────────────────────────────
@@ -474,8 +501,31 @@ def _v2_check_licenses(lic_bytes, attested, reasons):
     return lic_doc, reasons
 
 
-def verify_v2_entry(repo, rel, lic_bytes, bundle, roots, assets_by_name, expected_commit=None, license_fetch=None):
-    """验一条 v2 Immutable Release（R1-R5 + L1-L8）。"""
+def _check_l2_tag_alignment(repo, tag, commit_sha, lic_doc, reasons):
+    ver = lic_doc.get("version") or ""
+    tag_norm = tag[1:] if tag.startswith("v") else tag
+    if ver not in (tag, tag_norm):
+        reasons.append(f"R5 licenses.json version {ver!r} does not match tag {tag!r}")
+    src = lic_doc.get("source")
+    if (isinstance(src, str) and src.startswith(f"{HTTPS_PREFIX}github.com/{repo}/")
+            and tag not in src and commit_sha not in src):
+        reasons.append(f"R5 root source {src!r} does not reference tag {tag!r} or commit")
+
+
+def _check_optional_slsa(slsa_bundle, require_slsa, roots, repo, tag, attested, reasons):
+    if slsa_bundle is None:
+        if require_slsa:
+            reasons.append("R5 缺少 SLSA Build Provenance attestation")
+        return False
+    if slsa_err := verify_slsa_provenance_bundle(slsa_bundle, roots, repo, tag, attested):
+        reasons.append(f"R5 SLSA provenance 验签失败: {slsa_err}")
+        return False
+    return True
+
+
+def verify_v2_entry(repo, rel, lic_bytes, bundle, roots, assets_by_name, expected_commit=None,
+                    license_fetch=None, slsa_bundle=None, require_slsa=False):
+    """验一条 v2 Immutable Release（R1-R5 + L1-L8 + 可选 SLSA）。"""
     tag = rel.get("tag_name") or "?"
     if rel.get("immutable") is not True:
         return None, ["R5 release 必须为 GitHub Immutable Release (immutable: true)"]
@@ -488,17 +538,20 @@ def verify_v2_entry(repo, rel, lic_bytes, bundle, roots, assets_by_name, expecte
     reasons = []
     _v2_check_bijection(assets_by_name, attested, reasons)
     lic_doc, reasons = _v2_check_licenses(lic_bytes, attested, reasons)
+    if lic_doc is not None:
+        _check_l2_tag_alignment(repo, tag, commit_sha, lic_doc, reasons)
+    slsa_ok = _check_optional_slsa(slsa_bundle, require_slsa, roots, repo, tag, attested, reasons)
     if reasons or lic_doc is None:
         return None, reasons
 
     if license_fetch is not None and (warn := _license_url_warning(lic_doc["licenseUrl"], license_fetch)):
         print("  [warn] %s/%s: %s" % (repo, tag, warn), file=sys.stderr)
 
-    return {
+    entry = {
         "id": f"{repo}@{tag}",
         "repo": repo,
         "tag": tag,
-        "contract": "v2",
+        "contract": "v2.1",
         "version": lic_doc["version"],
         "commitSha": commit_sha,
         "immutable": True,
@@ -506,7 +559,10 @@ def verify_v2_entry(repo, rel, lic_bytes, bundle, roots, assets_by_name, expecte
         "base": "%s/%s/releases/download/%s/" % (MIRROR.rstrip("/"), repo, tag),
         "base_proxy": "https://github.com/%s/releases/download/%s/" % (repo, tag),
         "license": {"id": lic_doc["license"], "url": lic_doc["licenseUrl"]},
-    }, []
+    }
+    if slsa_ok:
+        entry["slsaVerified"] = True
+    return entry, []
 
 
 def fix_entry(entry, man_id, now):
@@ -515,16 +571,36 @@ def fix_entry(entry, man_id, now):
     return entry
 
 
-def apply_retractions(prev_releases, current_releases, checked_v2_repos, now):
-    """R5 retraction: 曾上架的 v2 release 在 GitHub 被删时保留 retracted 标记防镜像装回旧包。"""
+def _retract_missing_entry(old, now, probe_tag):
+    if old.get("status") == "retracted":
+        return dict(old)
+    rec = dict(old)
+    if probe_tag is not None:
+        state = probe_tag(old["repo"], old["tag"])
+        if state == "present":
+            raise RuntimeError(f"listing omitted live release {old['id']}; refusing false retraction")
+        if state == "prerelease":
+            rec["retracted_reason"] = "demoted-to-prerelease"
+    rec["status"] = "retracted"
+    rec["retracted_at"] = now
+    return rec
+
+
+def apply_retractions(prev_releases, current_releases, checked_v2_repos, now,
+                      probe_tag=None, superseded_map=None):
+    """R5 lifecycle: confirmed 404/prerelease-demoted 标 retracted，sources 声明的标 superseded。"""
     live_ids = {r["id"] for r in current_releases}
-    out = list(current_releases)
+    sup = superseded_map or {}
+    out = []
+    for cur in current_releases:
+        row = dict(cur)
+        if row["id"] in sup and row.get("status") != "retracted":
+            row["status"] = "superseded"
+            row["supersededBy"] = sup[row["id"]]
+        out.append(row)
     for old in prev_releases or []:
-        if old.get("contract") == "v2" and old.get("repo") in checked_v2_repos and old.get("id") not in live_ids:
-            rec = dict(old)
-            rec["status"] = "retracted"
-            rec["retracted_at"] = now
-            out.append(rec)
+        if old.get("contract") in ("v2", "v2.1") and old.get("repo") in checked_v2_repos and old.get("id") not in live_ids:
+            out.append(_retract_missing_entry(old, now, probe_tag))
     out.sort(key=lambda r: r["id"])
     return out
 
@@ -555,12 +631,18 @@ def _finalize_excluded(excluded, verbose):
 
 def _validate_source_cfg(src):
     repo = src.get("repo") or "?"
-    contract = src.get("contract", "v2")
-    if contract != "v2":
-        raise ValueError(f"unsupported contract {contract!r} for source {repo} (only 'v2' accepted)")
+    contract = src.get("contract", "v2.1")
+    if contract != "v2.1":
+        raise ValueError(f"unsupported contract {contract!r} for source {repo} (only 'v2.1' accepted)")
 
 
-def _derive_v2_rel(repo, rel, assets, fetch_bytes, roots, fetch_bundle, now):
+def _unpack_fetched_bundle(fetched):
+    if isinstance(fetched, tuple) and len(fetched) == 3:
+        return fetched
+    return fetched[0], fetched[1], None
+
+
+def _derive_v2_rel(repo, rel, assets, fetch_bytes, roots, fetch_bundle, now, require_slsa=False):
     tag = rel.get("tag_name") or "?"
     las = assets.get(LICENSES_NAME)
     if not las:
@@ -569,12 +651,13 @@ def _derive_v2_rel(repo, rel, assets, fetch_bytes, roots, fetch_bundle, now):
     if lic_b is None:
         return None, None, {"repo": repo, "tag": tag, "reason": err}
     try:
-        bundle, commit_sha = fetch_bundle(repo, rel, assets)
+        bundle, commit_sha, slsa_bundle = _unpack_fetched_bundle(fetch_bundle(repo, rel, assets))
     except Exception as exc:                                    # noqa: BLE001
         return None, None, {"repo": repo, "tag": tag, "reasons": [f"R5 {exc}"]}
     entry, reasons = verify_v2_entry(
         repo, rel, lic_b, bundle, roots, assets,
         expected_commit=commit_sha, license_fetch=fetch_bytes,
+        slsa_bundle=slsa_bundle, require_slsa=require_slsa,
     )
     if entry is None:
         return None, None, {"repo": repo, "tag": tag, "reasons": reasons}
@@ -582,7 +665,7 @@ def _derive_v2_rel(repo, rel, assets, fetch_bytes, roots, fetch_bundle, now):
 
 
 def derive(sources, fetch_releases, fetch_bytes, _unused_runner, now,
-           verbose=False, roots=None, fetch_bundle=None, bundles_out=None):
+           verbose=False, roots=None, fetch_bundle=None, bundles_out=None, require_slsa=False):
     """派生 catalogue（纯 v2）。**任何 source 配置或取数失败 ⇒ 抛异常**（fail-closed）。"""
     releases, excluded = [], []
     for src in sources:
@@ -595,7 +678,8 @@ def derive(sources, fetch_releases, fetch_bytes, _unused_runner, now,
                 continue
             assets = {a["name"]: a for a in rel.get("assets") or []}
             entry, bundle, exc_row = _derive_v2_rel(
-                repo, rel, assets, fetch_bytes, roots, fetch_bundle, now
+                repo, rel, assets, fetch_bytes, roots, fetch_bundle, now,
+                require_slsa=require_slsa or bool(src.get("requireSlsa")),
             )
             if entry is not None and bundles_out is not None:
                 bundles_out[entry["attestationPath"]] = bundle
@@ -627,7 +711,7 @@ def _st_transient_then_ok():
             {"name": n, "size": v["size"], "browser_download_url": f"u/{n}"} for n, v in assets.items()
         ]}]
 
-    rs, ex = derive([{"repo": repo, "contract": "v2"}], rels, flaky, None, "now",
+    rs, ex = derive([{"repo": repo, "contract": "v2.1"}], rels, flaky, None, "now",
                     roots=roots, fetch_bundle=lambda _r, _rl, _a: (bundle, cs))
     return len(rs) == 1 and not ex
 
@@ -638,7 +722,7 @@ def _st_fetch_fail_propagates():
     def boom(_):
         raise urllib.error.URLError("network down")
     try:
-        derive([{"repo": "R", "contract": "v2"}], boom, lambda u: b"", None, "now",
+        derive([{"repo": "R", "contract": "v2.1"}], boom, lambda u: b"", None, "now",
                roots=roots, fetch_bundle=lambda *_: ({}, ""))
         return False
     except urllib.error.URLError:
@@ -708,7 +792,8 @@ def _build_rfc3161_resp(dsse_sig_bytes, tsa_key, tsa_cert, now_utc):
 
 
 def _st_make_sigstore_fixture(san_uri=GITHUB_RELEASE_SAN_URI, purl_override=None,
-                              commit_sha="a" * 40, immutable=True):
+                              commit_sha="a" * 40, immutable=True,
+                              slsa_san="https://github.com/example-org/polymath-studio/.github/workflows/release.yml@refs/tags/v2.4.0"):
     from cryptography import x509
     from cryptography.hazmat.primitives import hashes
     from cryptography.hazmat.primitives.asymmetric import ec
@@ -750,7 +835,7 @@ def _st_make_sigstore_fixture(san_uri=GITHUB_RELEASE_SAN_URI, purl_override=None
                   ExtendedKeyUsageOID.TIME_STAMPING)
 
     lic_raw = json.dumps({
-        "schema": "l2", "name": "polymath-studio", "version": "2.4.0",
+        "schema": "l2.1", "name": "polymath-studio", "version": "2.4.0",
         "license": "AGPL-3.0-or-later",
         "licenseUrl": HTTPS_PREFIX + "spdx.org/licenses/AGPL-3.0-or-later.html",
         "localLicense": "LICENSE",
@@ -801,13 +886,125 @@ def _st_make_sigstore_fixture(san_uri=GITHUB_RELEASE_SAN_URI, purl_override=None
         "polymath-2.4.0.wasm": {"size": 200},
     }
     rel = {"tag_name": "v2.4.0", "immutable": immutable}
+    slsa_b = _st_make_slsa_bundle(ca_k, ca_c, tsa_k, tsa_c, now, slsa_san, lic_raw, lic_txt_sha, wasm_sha)
+    rel["_slsa_bundle"] = slsa_b
     return "example-org/polymath-studio", rel, lic_raw, bundle, roots, assets, commit_sha
+
+
+def _st_make_slsa_bundle(ca_k, ca_c, tsa_k, tsa_c, now, san_uri, lic_raw, lic_txt_sha, wasm_sha):
+    from cryptography.hazmat.primitives import hashes
+    from cryptography.hazmat.primitives.asymmetric import ec
+    from cryptography.hazmat.primitives.serialization import Encoding
+
+    leaf_k = ec.generate_private_key(ec.SECP256R1())
+    from cryptography import x509
+    from cryptography.x509.oid import ExtendedKeyUsageOID, NameOID
+    leaf_c = (
+        x509.CertificateBuilder()
+        .subject_name(x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "GH-Actions-SLSA")]))
+        .issuer_name(ca_c.subject).public_key(leaf_k.public_key())
+        .serial_number(x509.random_serial_number())
+        .not_valid_before(now - datetime.timedelta(days=1))
+        .not_valid_after(now + datetime.timedelta(days=30))
+        .add_extension(x509.BasicConstraints(ca=False, path_length=None), critical=True)
+        .add_extension(x509.ExtendedKeyUsage([ExtendedKeyUsageOID.CODE_SIGNING]), critical=False)
+        .add_extension(x509.SubjectAlternativeName([x509.UniformResourceIdentifier(san_uri)]), critical=False)
+        .sign(ca_k, hashes.SHA256())
+    )
+    stmt = {
+        "_type": INTOTO_STATEMENT_TYPE,
+        "subject": [
+            {"name": "LICENSE", "digest": {"sha256": lic_txt_sha}},
+            {"name": LICENSES_NAME, "digest": {"sha256": hashlib.sha256(lic_raw).hexdigest()}},
+            {"name": "polymath-2.4.0.wasm", "digest": {"sha256": wasm_sha}},
+        ],
+        "predicateType": SLSA_PREDICATE_TYPE,
+        "predicate": {},
+    }
+    payload = json.dumps(stmt).encode("utf-8")
+    pae = b"DSSEv1 28 application/vnd.in-toto+json " + str(len(payload)).encode("ascii") + b" " + payload
+    dsse_sig = leaf_k.sign(pae, ec.ECDSA(hashes.SHA256()))
+    ts_resp = _build_rfc3161_resp(dsse_sig, tsa_k, tsa_c, now)
+    return {
+        "mediaType": BUNDLE_MEDIA_TYPE,
+        "verificationMaterial": {
+            "certificate": {"rawBytes": base64.b64encode(leaf_c.public_bytes(Encoding.DER)).decode("ascii")},
+            "timestampVerificationData": {"rfc3161Timestamps": [
+                {"signedTimestamp": base64.b64encode(ts_resp).decode("ascii")}
+            ]},
+        },
+        "dsseEnvelope": {
+            "payloadType": "application/vnd.in-toto+json",
+            "payload": base64.b64encode(payload).decode("ascii"),
+            "signatures": [{"sig": base64.b64encode(dsse_sig).decode("ascii")}],
+        },
+    }
+
+
+def _selftest_v2_extra_cases(case, repo, rel, lic_raw, bundle, roots, assets, commit_sha):
+    def _bad_l2_ver():
+        d = json.loads(lic_raw)
+        d["version"] = "2.3.0"
+        return verify_v2_entry(repo, rel, json.dumps(d).encode(), bundle, roots, assets, commit_sha)
+
+    case("★ R5 licenses.json version 与 tag 不一致 ⇒ 拒",
+         lambda: _bad_l2_ver()[0] is None and any("R5" in x for x in _bad_l2_ver()[1]))
+
+    def _bad_l2_src():
+        d = json.loads(lic_raw)
+        d["source"] = f"https://github.com/{repo}/tree/v2.3.0"
+        return verify_v2_entry(repo, rel, json.dumps(d).encode(), bundle, roots, assets, commit_sha)
+
+    case("★ R5 licenses.json source 指向旧 tag ⇒ 拒",
+         lambda: _bad_l2_src()[0] is None and any("R5" in x for x in _bad_l2_src()[1]))
+
+    case("★ R5 listing 漏报但单点 probe 仍存在 ⇒ 拒标 retracted（fail-closed）",
+         lambda: _check_retract_probe_guard(repo))
+
+    case("★ R5 prerelease 降级 ⇒ 标 retracted + demoted-to-prerelease",
+         lambda: apply_retractions(
+             [{"id": f"{repo}@v2.3.0", "repo": repo, "tag": "v2.3.0", "contract": "v2.1"}],
+             [], {repo}, "2026-12-05T00:00:00Z", probe_tag=lambda _r, _t: "prerelease",
+         )[0].get("retracted_reason") == "demoted-to-prerelease")
+
+    case("★ R5 superseded 映射 ⇒ 标 superseded + supersededBy",
+         lambda: apply_retractions(
+             [], [{"id": f"{repo}@v2.4.0", "repo": repo, "tag": "v2.4.0", "contract": "v2.1"}],
+             {repo}, "2026-12-05T00:00:00Z", superseded_map={f"{repo}@v2.4.0": "v2.4.1"},
+         )[0].get("supersededBy") == "v2.4.1")
+
+    case("★ R5 SLSA Build Provenance 校验通过 ⇒ slsaVerified: true",
+         lambda: verify_v2_entry(
+             repo, rel, lic_raw, bundle, roots, assets, commit_sha,
+             slsa_bundle=rel["_slsa_bundle"], require_slsa=True,
+         )[0].get("slsaVerified") is True)
+
+    def _bad_slsa_san():
+        r2, rl2, lr2, bd2, rt2, as2, cs2 = _st_make_sigstore_fixture(
+            slsa_san="https://github.com/evil/other/.github/workflows/rel.yml@refs/tags/v2.4.0"
+        )
+        return verify_v2_entry(r2, rl2, lr2, bd2, rt2, as2, cs2,
+                               slsa_bundle=rl2["_slsa_bundle"], require_slsa=True)
+
+    case("★ R5 SLSA workflow SAN 仿冒 ⇒ 拒",
+         lambda: _bad_slsa_san()[0] is None and any("SLSA" in x for x in _bad_slsa_san()[1]))
+
+
+def _check_retract_probe_guard(repo):
+    try:
+        apply_retractions(
+            [{"id": f"{repo}@v2.3.0", "repo": repo, "tag": "v2.3.0", "contract": "v2.1"}],
+            [], {repo}, "2026-12-05T00:00:00Z", probe_tag=lambda _r, _t: "present",
+        )
+    except RuntimeError:
+        return True
+    return False
 
 
 def _selftest_v2_cases(case):
     repo, rel, lic_raw, bundle, roots, assets, commit_sha = _st_make_sigstore_fixture()
-    case("v2 R5 Immutable Release + Sigstore + GitHub RFC3161 TSA ⇒ 上架",
-         lambda: (lambda e, r: not r and e["contract"] == "v2" and e["immutable"] is True
+    case("v2.1 R5 Immutable Release + Sigstore + GitHub RFC3161 TSA ⇒ 上架",
+         lambda: (lambda e, r: not r and e["contract"] == "v2.1" and e["immutable"] is True
                   and e["attestationPath"] == f"attestations/{repo}/v2.4.0/attestation.sigstore.json"
                   and e["commitSha"] == commit_sha)(
                       *verify_v2_entry(repo, rel, lic_raw, bundle, roots, assets, commit_sha)))
@@ -846,10 +1043,11 @@ def _selftest_v2_cases(case):
 
     case("★ R5 伪造/篡改 Sigstore DSSE 签名 ⇒ 拒", lambda: _corrupt_bundle()[0] is None)
 
-    case("★ R5 已删 release 标记 retracted",
+    case("★ R5 已删 release 标记 retracted（404 确认）",
          lambda: apply_retractions(
-             [{"id": f"{repo}@v2.3.0", "repo": repo, "tag": "v2.3.0", "contract": "v2"}],
-             [], {repo}, "2026-11-29T00:00:00Z")[0].get("status") == "retracted")
+             [{"id": f"{repo}@v2.3.0", "repo": repo, "tag": "v2.3.0", "contract": "v2.1"}],
+             [], {repo}, "2026-11-29T00:00:00Z", probe_tag=lambda _r, _t: "missing")[0].get("status") == "retracted")
+    _selftest_v2_extra_cases(case, repo, rel, lic_raw, bundle, roots, assets, commit_sha)
 
 
 def _selftest():
@@ -863,7 +1061,7 @@ def _selftest():
 
     _, _, _, _, roots, _, _ = _st_make_sigstore_fixture()
     case("★ 空 releases 列表 ⇒ 派生结果为空但**不抛**（真空 ≠ 故障）",
-         lambda: derive([{"repo": "R", "contract": "v2"}], lambda r: [], lambda u: b"", None, "now",
+         lambda: derive([{"repo": "R", "contract": "v2.1"}], lambda r: [], lambda u: b"", None, "now",
                         roots=roots, fetch_bundle=lambda *_: ({}, ""))[0] == [])
     case("★ source 取数失败 ⇒ **抛异常**（不许静默产出空目录）", _st_fetch_fail_propagates)
     case("★ 瞬断重试：前两次网络失败、第三次成功 ⇒ 仍上架（测不到 ≠ 不存在）", _st_transient_then_ok)
@@ -878,6 +1076,44 @@ def _selftest():
     return 1 if bad else 0
 
 
+def _gh_list_releases(repo, token):
+    items, page = [], 1
+    while True:
+        batch = gh_json(f"{GITHUB_API}/repos/{repo}/releases?per_page=100&page={page}", token)
+        if not batch:
+            break
+        items.extend(batch)
+        if len(batch) < 100:
+            break
+        page += 1
+    return items
+
+
+def _gh_probe_tag(token):
+    def _probe(repo, tag):
+        url = f"{GITHUB_API}/repos/{repo}/releases/tags/{tag}"
+        try:
+            rel = gh_json(url, token)
+        except urllib.error.HTTPError as exc:
+            if exc.code == 404:
+                return "missing"
+            raise
+        if rel.get("draft"):
+            return "missing"
+        return "prerelease" if rel.get("prerelease") else "present"
+
+    return _probe
+
+
+def _collect_superseded_map(sources):
+    sup = {}
+    for src in sources:
+        repo = src.get("repo") or ""
+        for old_tag, new_tag in (src.get("superseded") or {}).items():
+            sup[f"{repo}@{old_tag}"] = new_tag
+    return sup
+
+
 def _gh_fetch_release_attestation(token):
     def _fetch(repo, rel, assets):
         tag = rel.get("tag_name") or "?"
@@ -885,25 +1121,37 @@ def _gh_fetch_release_attestation(token):
         if not lic_dig.startswith(SHA256_PREFIX):
             raise ValueError(f"asset {LICENSES_NAME} missing sha256 digest on GitHub")
         att = gh_json(f"{GITHUB_API}/repos/{repo}/attestations/{lic_dig}", token)
+        rel_bundle, slsa_bundle = None, None
         for item in att.get("attestations") or []:
             bundle = item.get("bundle") or {}
             stmt = json.loads(base64.b64decode((bundle.get("dsseEnvelope") or {}).get("payload", "")))
-            if stmt.get("predicateType") == RELEASE_PREDICATE_TYPE:
-                tag_ref = gh_json(f"{GITHUB_API}/repos/{repo}/git/ref/tags/{tag}", token)
-                obj = tag_ref.get("object") or {}
-                csha = obj.get("sha")
-                if obj.get("type") == "tag":
-                    csha = gh_json(obj["url"], token).get("object", {}).get("sha")
-                return bundle, csha
-        raise ValueError(f"no {RELEASE_PREDICATE_TYPE} attestation found for {repo}@{tag}")
+            ptype = stmt.get("predicateType")
+            if ptype == RELEASE_PREDICATE_TYPE and rel_bundle is None:
+                rel_bundle = bundle
+            elif ptype == SLSA_PREDICATE_TYPE and slsa_bundle is None:
+                slsa_bundle = bundle
+        if rel_bundle is None:
+            raise ValueError(f"no {RELEASE_PREDICATE_TYPE} attestation found for {repo}@{tag}")
+        tag_ref = gh_json(f"{GITHUB_API}/repos/{repo}/git/ref/tags/{tag}", token)
+        obj = tag_ref.get("object") or {}
+        csha = obj.get("sha")
+        if obj.get("type") == "tag":
+            csha = gh_json(obj["url"], token).get("object", {}).get("sha")
+        return rel_bundle, csha, slsa_bundle
 
     return _fetch
+
+
+def _expires_iso(now_iso):
+    dt = _parse_iso_utc(now_iso) + datetime.timedelta(days=EXPIRES_DAYS)
+    return dt.strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
 def main(argv):
     if "--selftest" in argv:
         return _selftest()
     dry = "--dry-run" in argv
+    req_slsa = "--require-slsa" in argv
     out = argv[argv.index("--out") + 1] if "--out" in argv else os.path.join(HERE, "site", "catalogue.json")
     tr_path = argv[argv.index("--trusted-root") + 1] if "--trusted-root" in argv else DEFAULT_TRUSTED_ROOT
 
@@ -916,25 +1164,30 @@ def main(argv):
     token = _token()
     bundles_out = {}
 
-    now = subprocess.run(["date", "-u", "+%Y-%m-%dT%H:%M:%SZ"], capture_output=True, text=True).stdout.strip()
+    now = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     releases, excluded = derive(
         sources,
-        lambda repo: gh_json("%s/repos/%s/releases?per_page=100" % (GITHUB_API, repo), token),
+        lambda repo: _gh_list_releases(repo, token),
         lambda url: http_get(url, token),
         None, now, verbose="--verbose" in argv,
         roots=roots, fetch_bundle=_gh_fetch_release_attestation(token),
-        bundles_out=bundles_out,
+        bundles_out=bundles_out, require_slsa=req_slsa,
     )
     prev = json.load(open(out, encoding="utf-8")).get("releases", []) if os.path.isfile(out) else []
     v2_repos = {s["repo"] for s in sources}
-    releases = apply_retractions(prev, releases, v2_repos, now)
+    releases = apply_retractions(
+        prev, releases, v2_repos, now,
+        probe_tag=_gh_probe_tag(token),
+        superseded_map=_collect_superseded_map(sources),
+    )
 
     doc = {"schema": 1,
            "note": ("This site hosts zero bytes of any release. This file is DERIVED "
                     "by scripts/sync-catalogue.py from each repo's releases -- do not "
                     "edit by hand. Every entry passed v2 R1-R5 (Immutable Release "
                     "Attestation + L1-L8). Clients never have to handle bad entries."),
-           "verified_at": now, "releases": releases, "excluded": excluded}
+           "verified_at": now, "expires_at": _expires_iso(now),
+           "releases": releases, "excluded": excluded}
     text = json.dumps(doc, ensure_ascii=False, indent=1) + "\n"
     print("派生：%d 条上架 / %d 条排除" % (len(releases), len(excluded)))
     for e in excluded:
