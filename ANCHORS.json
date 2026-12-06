@@ -2,12 +2,12 @@
   "approver_pub": "-----BEGIN PUBLIC KEY-----\nMCowBQYDK2VwAyEAvf9ckQEI6CkK30ookgtqjT6I3H0PXzo6ov25212pyDQ=\n-----END PUBLIC KEY-----\n",
   "knobs_sha256": "c06d99cf9a8264ec1249cd15517b09c2b35850997a0ab8ef6b55af9f7c5e2716",
   "local_scripts": {
-    "reflect-local/check_catalogue.py": "8ede2b8a579c4ea27adabf9d2dea43ba80b7cefa7640b7af84d892909d49ad7a",
-    "reflect-local/check_site_build.py": "1e48f6aa1483e1b0541e88c8ee627aa2639b84b057d57e18f90ed1cd8e1b6c71",
-    "reflect-local/check_site_lang.py": "13d475efd6e3df6bc4df2ecea903ff8fe7005f41c2667f0737d4f0515f45aa18",
-    "reflect-local/hook.py": "0c0b7e7d8dd7eec0e493ce2823dfe262e67170009ef8f52d55530f44a949a87c",
-    "reflect-local/measure_static_contract.py": "08e0612fe42f9e691dd0f84a70f8bc70af7869eba70f44d7b1557ad98bc25c94",
-    "reflect-local/principles.json": "bef4ca735dcd8a044e41b8d216732d3103da8790950b16a642f4b41fc920b2b1"
+    "reflect-local/check_catalogue.py": "a3eebba74fa1fd37e47c4d5c8b761f4657eb30e33b78fe20d1a7a81ac51b3941",
+    "reflect-local/check_site_build.py": "8aeea807f1c617987252ce6dc05f0297035ce20312e7508a71f15f03dfd8ef3b",
+    "reflect-local/check_site_lang.py": "c30723a6368cc03ed6e99f0f3fdb490897abf941c7aaef07b435de982d242e0c",
+    "reflect-local/hook.py": "133ef51078819b0c09e9da75d2630a389b991b465991380dfb748a58318fbeea",
+    "reflect-local/measure_static_contract.py": "9077ce52e951ca76f53e5faac1fae2d8d5c75296608df6bf3b0868be32b9c4c2",
+    "reflect-local/principles.json": "02e41a56122050f97acf063792941451f9581220b83e933bbb782bd41e26afca"
   },
   "lock_core": true,
   "off_gates": [
@@ -25,7 +25,7 @@
   },
   "principles": {
     "no_principles": false,
-    "principles_md_sha256": "71211d98c23cada315e940ffa120b663954d0e078430f9f19085c8724c6c7322"
+    "principles_md_sha256": "61f2764d4e0157a7dcbc1b6669dfd6728d3f6ab0bf16e0dd462465e6fc2afaab"
   },
   "questions": {
     "questions/05-zstd-vs-gzip-on-edgeone.md": {
@@ -63,6 +63,9 @@
   "repo": "ArchivalEra/Static-Contract",
   "revoked_ids": [],
   "schema": 2,
-  "suite_seq": 19,
-  "suite_tree_sha256": "032c2498c68ef9200d6e0930f1961e94bfe39e9897ce371582aa5b6a4bf8c15c"
+  "suite_seq": 34,
+  "suite_tree_sha256": "eb77f2450f77a38e7dabcaedbaeef758b748e56e66eff735e7b78f55a9a8e0b0",
+  "upstream_ref": "refs/heads/main",
+  "upstream_repo": "ArchivalEra/Einfacht",
+  "upstream_workflow": "ArchivalEra/Einfacht/.github/workflows/attest-suite.yml"
 }

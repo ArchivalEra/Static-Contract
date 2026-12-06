@@ -3,17 +3,17 @@
     {
       "id": "zero_byte_hosting_and_site_build",
       "text": "零字节托管与确定性站点构建：build-site.py 自证全绿（catalogue 校验双向 + 拒绝 release 件形状 + 确定性）",
-      "cmd": "python3 -c \"import sys;sys.path.insert(0,'zreflect');import doc;sys.exit(doc.enforced_by('check_site_build.py'))\""
+      "cmd": "python3 zreflect/registry.py --enforce check_site_build.py"
     },
     {
       "id": "site_english_and_surface",
       "text": "站点全英文与 7 文件发布面白名单：HTML/公开目录/已发布 Markdown 零 CJK，产物恰好等于白名单",
-      "cmd": "python3 -c \"import sys;sys.path.insert(0,'zreflect');import doc;sys.exit(doc.enforced_by('check_site_lang.py'))\""
+      "cmd": "python3 zreflect/registry.py --enforce check_site_lang.py"
     },
     {
       "id": "catalogue_derived_not_handwritten",
       "text": "catalogue 严格派生不得手写：兜底 site/catalogue.json 的 releases 恒为空数组，sources.json 非空且同步器自证全绿",
-      "cmd": "python3 -c \"import sys;sys.path.insert(0,'zreflect');import doc;sys.exit(doc.enforced_by('check_catalogue.py'))\""
+      "cmd": "python3 zreflect/registry.py --enforce check_catalogue.py"
     },
     {
       "id": "release_tools_selftest",

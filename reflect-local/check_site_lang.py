@@ -14,18 +14,12 @@ import urllib.error
 import urllib.request
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "zreflect"))
-from gate import main_selftest_or, meta, module_meta, repo  # noqa: E402
+from gate import main_selftest_or, meta, repo  # noqa: E402
 
 GATE = meta(
     "站点语言闸门",
     "HTML 产物必须全英文；废弃契约必须在页面与文档里被标出",
     runs_at="commit",
-)
-
-MODULE = module_meta(
-    "站点语言闸门",
-    "HTML 全英文 + 废弃契约必有横幅 + 发布面白名单与链接完整性",
-    selftest=True,
 )
 
 CJK = re.compile(r"[\u3000-\u303f\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff\uff00-\uffef]")
@@ -248,8 +242,14 @@ def _probe_base_url(url, attempts):
     return False, code
 
 
+def _has_derived_exclusions(d):
+    exc = d.get("excluded") or []
+    va = d.get("verified_at")
+    return bool(exc) and isinstance(va, str) and bool(va.strip())
+
+
 def check_catalogue_bases(cat_path, attempts=2):
-    """H7: every listed release `base + manifest.json` must return HTTP 200."""
+    """H7: every non-retracted listed release `base + manifest/licenses` must return HTTP 200."""
     if not os.path.exists(cat_path):
         return [f"H7 missing catalogue: {cat_path}"]
     try:
@@ -258,9 +258,11 @@ def check_catalogue_bases(cat_path, attempts=2):
         return [f"H7 bad catalogue JSON: {e}"]
     rel = d.get("releases") or []
     if not rel:
-        return ["H7 catalogue has zero releases"]
+        return [] if _has_derived_exclusions(d) else ["H7 catalogue has zero releases"]
     dead = []
     for r in rel:
+        if r.get("status") == "retracted":
+            continue
         probe_name = "licenses.json" if r.get("contract") in ("v2", "v2.1") else "manifest.json"
         ok, code = _probe_base_url((r.get("base") or "") + probe_name, attempts)
         if not ok:
@@ -487,11 +489,32 @@ def _cases():
         finally:
             os.unlink(p)
 
+    def h7_derived_zero_ok():
+        with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False, encoding="utf-8") as fh:
+            json.dump({"verified_at": "2026-12-06T00:00:00Z", "releases": [],
+                       "excluded": [{"repo": "a/b", "tag": "v1", "reason": "missing licenses.json"}]}, fh)
+            p = fh.name
+        try:
+            return check_catalogue_bases(p) == []
+        finally:
+            os.unlink(p)
+
+    def h7_empty_fallback_rejected():
+        with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False, encoding="utf-8") as fh:
+            json.dump({"releases": []}, fh)
+            p = fh.name
+        try:
+            return check_catalogue_bases(p) == ["H7 catalogue has zero releases"]
+        finally:
+            os.unlink(p)
+
     return [
         ("sitelang.h1_clean_html", lambda: check_html_lang("<p>English only</p>") == []),
         ("sitelang.h1_rejects_cjk", h1_catches_cjk),
         ("sitelang.h9_surface_exact", h9_catches_extra_file),
         ("sitelang.h4_rejects_cjk_reason", h4_catches_cjk_reason),
+        ("sitelang.h7_derived_zero_with_excluded_passes", h7_derived_zero_ok),
+        ("sitelang.h7_empty_fallback_rejected", h7_empty_fallback_rejected),
     ]
 
 

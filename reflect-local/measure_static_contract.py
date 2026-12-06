@@ -48,7 +48,7 @@ def measure():
     if n_specs:
         facts["specs_md"] = fact(
             n_specs,
-            "ls specs/*.md | wc -l",
+            "test -d specs && ls specs/*.md | wc -l",
             "specs/",
             "contract canon + evolution history document count (canon = v4)",
         )
@@ -85,7 +85,7 @@ def measure():
             "channel verifier selftest pass count (fingerprint + owned routing)",
         ),
     ):
-        cmd = f"python3 {tool} --selftest 2>/dev/null | grep -c '^PASS'"
+        cmd = f"test -f {tool} && python3 {tool} --selftest 2>/dev/null | grep -c '^PASS'"
         n = _one(cmd)
         if n is not None and n.isdigit():
             facts[key] = fact(int(n), cmd, tool, what)

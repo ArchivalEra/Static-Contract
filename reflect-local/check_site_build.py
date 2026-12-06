@@ -7,18 +7,12 @@ import subprocess
 import sys
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "zreflect"))
-from gate import meta, module_meta, repo  # noqa: E402
+from gate import meta, repo  # noqa: E402
 
 GATE = meta(
     "站点构建自证",
     "build-site.py 自证 14 条（catalogue 校验 + 0 字节闸门 + 确定性）",
     runs_at="commit",
-)
-
-MODULE = module_meta(
-    "站点构建自证闸门",
-    "把 scripts/build-site.py --selftest 挂进 commit 相位",
-    selftest=False,
 )
 
 

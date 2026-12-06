@@ -35,7 +35,7 @@ TOOL_REPO = _find_tool_repo(HERE)
 sys.path.insert(0, os.path.join(TOOL_REPO, "zreflect"))
 
 import knobs  # noqa: E402
-from gate import activate_or_fatal, meta  # noqa: E402
+from gate import activate_or_fatal  # noqa: E402
 from i18n import M  # noqa: E402
 
 PHASES = ("commit",)
@@ -91,7 +91,7 @@ def _check_staged_readmes(repo, staged):
 
 def _commit_readmes_together(repo):
     """Verify staged commits updating any README update all declared READMEs together."""
-    off = {os.path.basename(x.strip()) for x in (knobs.get("REFLECT_OFF_GATES", root=repo) or "").split(",") if x.strip()}
+    off = {os.path.basename(x) for x in knobs.off_gates(repo)}
     if "check_readme_sync.py" in off:
         return False
     readmes = set(knobs.readme_names(repo))
@@ -128,12 +128,26 @@ def _stage_rendered_docs(repo, doc):
     return False
 
 
+def _partial_staged_paths(repo):
+    rc1, s_out = _git(repo, "diff", "--cached", "--name-only", "-z")
+    rc2, u_out = _git(repo, "diff", "--name-only", "-z")
+    if rc1 != 0 or rc2 != 0:
+        return ["<git-diff-failed>"]
+    staged = {p for p in (s_out or "").split("\0") if p}
+    unstaged = {p for p in (u_out or "").split("\0") if p}
+    return sorted(staged & unstaged)
+
+
 def _prepare(repo, doc):
     """Render and stage machine-block docs before running commit gates."""
     facts = os.path.join(repo, "zreflect", "facts.py")
     unstaged, facts_rel = _has_unstaged_facts(repo)
     if unstaged:
         print(str(M("hookgate.unstaged_facts", path=facts_rel)), file=sys.stderr)
+        return True
+    partial = _partial_staged_paths(repo)
+    if partial:
+        print("unstaged index/worktree mismatch on staged file(s): " + ", ".join(partial), file=sys.stderr)
         return True
     if os.path.isfile(os.path.join(repo, doc)):
         rc, out = _sh([sys.executable, facts, "--render-doc"], cwd=repo)
@@ -356,6 +370,21 @@ def _t_unstaged(d):
     return (not clean) and dirty
 
 
+def _t_partial_staged(d):
+    _git(d, "config", "user.email", "a@b")
+    _git(d, "config", "user.name", "a")
+    fp = os.path.join(d, "q.txt")
+    open(fp, "w", encoding="utf-8").write("v1\n")
+    _git(d, "add", "q.txt")
+    _git(d, "commit", "-q", "-m", "init")
+    open(fp, "w", encoding="utf-8").write("v2\n")
+    _git(d, "add", "q.txt")
+    if _partial_staged_paths(d):
+        return False
+    open(fp, "w", encoding="utf-8").write("v1\n")
+    return _partial_staged_paths(d) == ["q.txt"]
+
+
 def _t_instructions(d):
     before = set(os.listdir(_hooks_dir(d)))
     rc = _run_cli(["--instructions"], quiet=True)
@@ -433,6 +462,7 @@ def _cases():
     return [
         ("hookgate.no_args_prints_usage", lambda: _run_cli([], quiet=True) == 0),
         ("★ hookgate.unstaged_facts_rejected", lambda: with_repo(_t_unstaged)),
+        ("★ hookgate.partial_staged_rejected", lambda: with_repo(_t_partial_staged)),
         ("★ hookgate.unknown_phase_is_2", lambda: _run_cli(["bogus", "/tmp"], quiet=True) == 2),
         ("★ hookgate.push_phase_removed_is_2", lambda: _run_cli(["push", "/tmp"], quiet=True) == 2),
         ("★ hookgate.missing_repo_is_2",
@@ -463,16 +493,6 @@ def _main(argv):
         from gate import selftest  # noqa: PLC0415
         return selftest(M("gate.title.hookgate"), _cases())
     return _run_cli(argv)
-
-
-GATE = meta(
-    "Hook entry",
-    "the single mouth called by other hook systems: commit re-renders, verifies staged READMEs "
-    "and runs commit+start-of-work gates; --chain/--uninstall",
-    knobs=("REFLECT_DOC",),
-    runs_at="start-of-work",
-    off_reason="the hook entry is invoked by git, not attached to the pre-commit phase",
-)
 
 
 if __name__ == "__main__":

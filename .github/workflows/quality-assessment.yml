@@ -34,20 +34,21 @@ jobs:
         shell: bash
         run: |
           set +e
-          declare -a names=(verify-seal registry-roster facts-check gates-commit gates-start harness ruff-check hook-shell site-build site-sync release-validator release-generator hook-shellcheck)
+          declare -a names=(verify-seal registry-roster facts-check gates-commit gates-start harness ruff-check hook-shell site-build site-sync license-l2 release-v2 ort-adapter hook-shellcheck)
           declare -a cmds=(
-            'python3 zreflect/registry.py --verify-seal'
+            'python3 zreflect/trust.py --verify-seal'
             'python3 zreflect/registry.py --gates'
             'python3 zreflect/facts.py --check'
             'python3 zreflect/registry.py --run commit --all'
             'python3 zreflect/registry.py --run start-of-work --all'
             'python3 zreflect/harness.py'
-            'python3 -m ruff check zreflect reflect-local'
+            'python3 -m ruff check zreflect reflect-local tools scripts'
             'bash -n .kimi-code/hooks/einfacht-next.sh && sh .kimi-code/hooks/selftest.sh'
             'python3 scripts/build-site.py --selftest'
             'python3 scripts/sync-catalogue.py --selftest'
-            'python3 tools/check-release-v4.py --selftest'
-            'python3 tools/make-manifest-v4.py --selftest'
+            'python3 tools/check-license-l2.py --selftest'
+            'python3 tools/check-release-v2.py --selftest'
+            'python3 tools/check-ort.py --selftest'
             'docker run --rm -v "$PWD:/mnt/sc:ro" koalaman/shellcheck:stable /mnt/sc/.kimi-code/hooks/einfacht-next.sh /mnt/sc/.kimi-code/hooks/selftest.sh'
           )
           : > results.tsv

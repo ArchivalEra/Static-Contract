@@ -8,18 +8,12 @@ import subprocess
 import sys
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "zreflect"))
-from gate import main_selftest_or, meta, module_meta, repo  # noqa: E402
+from gate import main_selftest_or, meta, repo  # noqa: E402
 
 GATE = meta(
     "catalogue 派生闸门",
     "派生器自证全绿 + 兜底源文件不得含手写条目（条目只由派生产出）",
     runs_at="commit",
-)
-
-MODULE = module_meta(
-    "catalogue 派生闸门",
-    "派生器自证 + 兜底源必须空 + 订阅清单非空",
-    selftest=True,
 )
 
 

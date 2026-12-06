@@ -10,16 +10,16 @@
 
 | key | value | measured at | replay cmd |
 |---|---|---|---|
-| `catalogue_releases` | **0** | 2026-12-06T08:32:56+0800 | `python3 -c "import json;print(len(json.load(open('site/catalogue.json'))['releases']))"` |
-| `core_seal` | `032c2498c68ef920...` | 2026-12-06T08:32:56+0800 | `python3 zreflect/registry.py --verify-seal` |
-| `retractions_count` | **8** | 2026-12-06T08:32:56+0800 | `python3 -c "import json;print(len(json.load(open('retractions.json'))['retractions']))"` |
-| `site_build_selftest_pass` | **20** | 2026-12-06T08:32:54+0800 | `python3 scripts/build-site.py --selftest 2>/dev/null | grep -c '^PASS'` |
-| `specs_md` | **12** | 2026-12-06T08:32:53+0800 | `ls specs/*.md | wc -l` |
-| `sync_catalogue_selftest_pass` | **17** | 2026-12-06T08:32:56+0800 | `python3 scripts/sync-catalogue.py --selftest 2>/dev/null | grep -c '^PASS'` |
-| `tool_check_license_selftest_pass` | **58** | 2026-12-06T08:32:53+0800 | `python3 tools/check-license-l2.py --selftest 2>/dev/null | grep -c '^PASS'` |
-| `tool_check_ort_selftest_pass` | **6** | 2026-12-06T08:32:54+0800 | `python3 tools/check-ort.py --selftest 2>/dev/null | grep -c '^PASS'` |
-| `tool_check_release_v2_selftest_pass` | **32** | 2026-12-06T08:32:54+0800 | `python3 tools/check-release-v2.py --selftest 2>/dev/null | grep -c '^PASS'` |
-| `verify_channels_selftest_pass` | **10** | 2026-12-06T08:32:56+0800 | `python3 scripts/verify-channels.py --selftest 2>/dev/null | grep -c '^PASS'` |
+| `catalogue_releases` | **0** | 2026-12-06T19:30:37+0800 | `python3 -c "import json;print(len(json.load(open('site/catalogue.json'))['releases']))"` |
+| `core_seal` | `eb77f2450f77a38e...` | 2026-12-06T19:30:37+0800 | `python3 zreflect/trust.py --verify-seal` |
+| `retractions_count` | **8** | 2026-12-06T19:30:37+0800 | `python3 -c "import json;print(len(json.load(open('retractions.json'))['retractions']))"` |
+| `site_build_selftest_pass` | **20** | 2026-12-06T19:30:34+0800 | `test -f scripts/build-site.py && python3 scripts/build-site.py --selftest 2>/dev/null | grep -c '^PASS'` |
+| `specs_md` | **12** | 2026-12-06T19:30:34+0800 | `test -d specs && ls specs/*.md | wc -l` |
+| `sync_catalogue_selftest_pass` | **17** | 2026-12-06T19:30:36+0800 | `test -f scripts/sync-catalogue.py && python3 scripts/sync-catalogue.py --selftest 2>/dev/null | grep -c '^PASS'` |
+| `tool_check_license_selftest_pass` | **58** | 2026-12-06T19:30:34+0800 | `test -f tools/check-license-l2.py && python3 tools/check-license-l2.py --selftest 2>/dev/null | grep -c '^PASS'` |
+| `tool_check_ort_selftest_pass` | **6** | 2026-12-06T19:30:34+0800 | `test -f tools/check-ort.py && python3 tools/check-ort.py --selftest 2>/dev/null | grep -c '^PASS'` |
+| `tool_check_release_v2_selftest_pass` | **32** | 2026-12-06T19:30:34+0800 | `test -f tools/check-release-v2.py && python3 tools/check-release-v2.py --selftest 2>/dev/null | grep -c '^PASS'` |
+| `verify_channels_selftest_pass` | **10** | 2026-12-06T19:30:36+0800 | `test -f scripts/verify-channels.py && python3 scripts/verify-channels.py --selftest 2>/dev/null | grep -c '^PASS'` |
 
 10 facts.
 <!-- /AUTO:FACTS -->
@@ -38,20 +38,19 @@
 | `check_facts_replay.py`（Replay gate） | commit | ledger cmds re-run verbatim (bare-value contract: stdout must equal the value) | `REFLECT_FACTS`, `REFLECT_QUESTIONS`, `REFLECT_REPLAY`, `REFLECT_REPLAY_TIMEOUT` | closes only when REFLECT_REPLAY=off is explicitly set |
 | `check_i18n.py`（language coverage gate） | commit | zero-language core output via M(code) and optional language pack sync/coverage | `REFLECT_I18N_ROOT` | -- |
 | `check_invariants.py`（Invariants gate） | commit | declarative invariants: repo files must / must not contain a snippet (grep level) | `REFLECT_INVARIANTS` | repos that write no declarative invariants do not need it: spec unset => explicitly not enabled (pluggable) |
+| `check_layers.py`（Middle-layer gate） | commit | suite callers invoke target functions directly without pass-through or single-use wrapper middle layers | `REFLECT_LAYERS_ROOT` | -- |
 | `check_lint.py`（Static machine check） | commit | ruff's C901/F/E9/B, criteria in ruff.toml -- the 'all clear' must be re-established by every commit, not handwritten into the ledger from a single manual run (R-004) | `REFLECT_LINT_CONFIG` | ruff not installed on this machine (external tool, not a repo dependency) => explicitly not enabled; CI pip-installs it, and there the gate really runs |
 | `check_locks.py`（Locked-sources gate） | commit | locked-sources list (content fingerprints of URL + file + sha256) | `REFLECT_LOCKS` | repos that do not pin upstream bytes do not need it: spec unset => explicitly not enabled |
 | `check_pins.py`（pin gate） | commit | derived-tree pin consistency (stamp commit / dirty / version string cross-read) | `REFLECT_PINS` | repos without a derived tree do not need it: spec unset => explicitly not enabled |
 | `check_questions.py`（Question ledger gate） | commit | an unresolved question must carry a runnable settler | `REFLECT_QUESTIONS` | -- |
 | `check_readme_sync.py`（Trilingual README gate） | commit | language versions are three copies of one assertion: structural cross-links + same-batch on every push | `REFLECT_READMES` | a repo that sets REFLECT_READMES to an empty list states it has no README group; unset is different and uses the registry default |
-| `check_right.py`（Rights consistency gate） | commit | structured declarations (JSON/TOML) and distributed copy consistency | `REFLECT_RIGHTS` | repos without a rights spec do not need it: spec unset => explicitly not enabled |
 | `check_secrets.py`（Secrets gate） | commit | plain-text credential detection with explicit paths and justified exact exemptions | `REFLECT_SECRETS` | a repo that declares no credential-scanning spec keeps this gate off; a spec named explicitly but absent is a configuration error, never a disable |
 | `check_snapshots.py`（module-level snapshot gate） | commit | a mutable global imported across modules is a value copy (stale snapshot): switch to importing the module and reading the attribute | `REFLECT_SNAPSHOT_ROOT` | -- |
 | `check_stale.py`（Stale-assertion gate） | commit | sha provenance / retired names / age check | `REFLECT_DOCS`, `REFLECT_FACTS`, `REFLECT_HISTORY_SECS`, `REFLECT_RETIRED`, `REFLECT_STALE_DAYS` | -- |
 | `check_world.py`（world gate） | commit | declarative validation target: world reconciliation of a multi-line repo's shared validation environment | `REFLECT_WORLD`, `REFLECT_WORLD_LINE` | a single-line repo does not need it: spec not configured => state it is off |
-| `hook.py`（Hook entry） | start-of-work | the single mouth called by other hook systems: commit re-renders, verifies staged READMEs and runs commit+start-of-work gates; --chain/--uninstall | `REFLECT_DOC` | the hook entry is invoked by git, not attached to the pre-commit phase |
 | `check_explain.py`（Comment discipline） | start-of-work | strict: no docstrings; mismatch: explanation chars within AST complexity budget | `REFLECT_COMMENTS` | only disabled when REFLECT_COMMENTS=off is explicitly set |
 | `check_history.py`（History document） | start-of-work | the one carrier where prose is allowed: single file or fold directory must exist and stay off every scan surface | `REFLECT_HISTORY`, `REFLECT_HISTORY_MODE`, `REFLECT_DOCS`, `REFLECT_READMES`, `REFLECT_QUESTIONS`, `REFLECT_FACTS` | a repo that keeps no history document states so by pointing REFLECT_HISTORY at nothing; the exemption then has no subject |
 | `doctor.py`（start-of-work doctor） | start-of-work | process / port liveness (probes things that can die => runs_at=start-of-work, not in pre-commit) | `REFLECT_DOCTOR`, `REFLECT_DOCTOR_TIMEOUT` | this repo has no doctor.json spec: no process/port liveness is checked => state it is off |
 
-22 gates; 14 may be disabled.
+21 gates; 12 may be disabled.
 <!-- /AUTO:GATES -->
