@@ -1,0 +1,12 @@
+{
+ "note": "Exact artifact file list. Mirrors MUST copy exactly these paths -- do not hand-maintain a file list.",
+ "count": 6,
+ "files": [
+  "LICENSE",
+  "catalogue.json",
+  "contract/2026-12-06-license-contract-l2.1.md",
+  "contract/2026-12-06-release-contract-v2.1.md",
+  "index.html",
+  "sources.json"
+ ]
+}

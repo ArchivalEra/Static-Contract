@@ -1,0 +1,139 @@
+{
+ "schema": 1,
+ "note": "This site hosts zero bytes of any release. This file is DERIVED by scripts/sync-catalogue.py from each repo's releases -- do not edit by hand. Every entry passed v2 R1-R5 (Immutable Release Attestation + L1-L8). Clients never have to handle bad entries.",
+ "verified_at": "2026-12-12T03:24:35Z",
+ "expires_at": "2026-12-19T03:24:35Z",
+ "releases": [],
+ "excluded": [
+  {
+   "repo": "ArchivalEra/LLVM-wasm",
+   "tag": "v0.1.0",
+   "reason": "missing licenses.json"
+  },
+  {
+   "repo": "ArchivalEra/LLVM-wasm",
+   "tag": "v0.1.1",
+   "reason": "missing licenses.json"
+  },
+  {
+   "repo": "ArchivalEra/LLVM-wasm",
+   "tag": "v0.1.2",
+   "reason": "missing licenses.json"
+  },
+  {
+   "repo": "ArchivalEra/LLVM-wasm",
+   "tag": "v0.1.3",
+   "reason": "missing licenses.json"
+  },
+  {
+   "repo": "ArchivalEra/LLVM-wasm",
+   "tag": "v0.1.4",
+   "reason": "missing licenses.json"
+  },
+  {
+   "repo": "ArchivalEra/LLVM-wasm",
+   "tag": "v0.1.6",
+   "reason": "missing licenses.json"
+  },
+  {
+   "repo": "ArchivalEra/Octave-Extra-Content",
+   "tag": "forge-cgi-0.1.2",
+   "reason": "missing licenses.json"
+  },
+  {
+   "repo": "ArchivalEra/Octave-Extra-Content",
+   "tag": "forge-datatypes-1.4.2",
+   "reason": "missing licenses.json"
+  },
+  {
+   "repo": "ArchivalEra/Octave-Extra-Content",
+   "tag": "forge-geometry-4.1.0",
+   "reason": "missing licenses.json"
+  },
+  {
+   "repo": "ArchivalEra/Octave-Extra-Content",
+   "tag": "forge-matgeom-1.2.4",
+   "reason": "missing licenses.json"
+  },
+  {
+   "repo": "ArchivalEra/Octave-Extra-Content",
+   "tag": "forge-miscellaneous-1.3.3",
+   "reason": "missing licenses.json"
+  },
+  {
+   "repo": "ArchivalEra/Octave-Extra-Content",
+   "tag": "forge-nan-3.7.2",
+   "reason": "missing licenses.json"
+  },
+  {
+   "repo": "ArchivalEra/Octave-Extra-Content",
+   "tag": "forge-optim-1.6.3",
+   "reason": "missing licenses.json"
+  },
+  {
+   "repo": "ArchivalEra/Octave-Extra-Content",
+   "tag": "forge-quaternion-2.4.2",
+   "reason": "missing licenses.json"
+  },
+  {
+   "repo": "ArchivalEra/Octave-Extra-Content",
+   "tag": "forge-splines-1.3.5",
+   "reason": "missing licenses.json"
+  },
+  {
+   "repo": "ArchivalEra/Octave-Extra-Content",
+   "tag": "forge-statistics-1.7.7",
+   "reason": "missing licenses.json"
+  },
+  {
+   "repo": "ArchivalEra/Octave-Extra-Content",
+   "tag": "forge-struct-1.0.18",
+   "reason": "missing licenses.json"
+  },
+  {
+   "repo": "ArchivalEra/Octave-Extra-Content",
+   "tag": "forge-symbolic-3.2.2",
+   "reason": "missing licenses.json"
+  },
+  {
+   "repo": "ArchivalEra/Octave-Extra-Content",
+   "tag": "forge-tsa-4.6.3",
+   "reason": "missing licenses.json"
+  },
+  {
+   "repo": "ArchivalEra/Octave-Extra-Content",
+   "tag": "supply-pyodide-314.0.7",
+   "reason": "missing licenses.json"
+  },
+  {
+   "repo": "ArchivalEra/Octave-Full-Wasm",
+   "tag": "octave-full-wasm-v0.1.0",
+   "reason": "missing licenses.json"
+  },
+  {
+   "repo": "ArchivalEra/Octave-Full-Wasm",
+   "tag": "octave-full-wasm-v0.1.1",
+   "reason": "missing licenses.json"
+  },
+  {
+   "repo": "ArchivalEra/Octave-Full-Wasm",
+   "tag": "wasm32-11.3.0-1ed3e528",
+   "reason": "missing licenses.json"
+  },
+  {
+   "repo": "ArchivalEra/OpenModelica-Full-Wasm",
+   "tag": "msl-4.1.0-maint.om",
+   "reason": "missing licenses.json"
+  },
+  {
+   "repo": "ArchivalEra/OpenModelica-Full-Wasm",
+   "tag": "v0.1.0-wasm32",
+   "reason": "missing licenses.json"
+  },
+  {
+   "repo": "ArchivalEra/OpenModelica-Full-Wasm",
+   "tag": "v0.2.0-wasm32",
+   "reason": "missing licenses.json"
+  }
+ ]
+}
