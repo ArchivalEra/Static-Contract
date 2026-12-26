@@ -14,7 +14,6 @@
 !FACTS.json
 !ANCHORS.json
 !knobs.json
-!invariants.json
 !retractions.json
 !ruff.toml
 !.ort.yml
@@ -66,6 +65,10 @@
 # ===== 站点与同步脚本 =====
 !scripts/
 !scripts/*.py
+!scripts/fixtures/
+!scripts/fixtures/*.json
+!scripts/fixtures/*.jsonl
+!scripts/fixtures/*.sn
 
 # ===== 字节码缓存 =====
 __pycache__/

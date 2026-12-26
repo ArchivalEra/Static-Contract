@@ -13,7 +13,7 @@
    "contract": "v2.1"
   },
   {
-   "repo": "ArchivalEra/Octave-Full-Wasm",
+   "repo": "ArchivalEra/Octave-Full-WASM-and-WASI",
    "kind": "engine",
    "contract": "v2.1"
   },

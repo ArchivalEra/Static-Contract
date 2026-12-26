@@ -28,8 +28,9 @@ if os.path.isfile(knobs_path):
         lang = json.load(open(knobs_path, encoding="utf-8")).get("REFLECT_LANG")
     except Exception:
         lang = None
+os.environ["REFLECT_LANG"] = lang or "zh"
 from gate import activate_or_fatal
-rc = activate_or_fatal(lang or "zh")
+rc = activate_or_fatal()
 if rc:
     sys.exit(rc)
 import next

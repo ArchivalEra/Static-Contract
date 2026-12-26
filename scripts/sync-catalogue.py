@@ -143,10 +143,13 @@ _OID_NAMES = {
 
 
 def _der_read_tlv(data, pos=0):
+    start = pos
     if pos >= len(data):
         raise ValueError("unexpected end of DER")
     tag = data[pos]
     pos += 1
+    if pos >= len(data):
+        raise ValueError("DER missing length")
     first = data[pos]
     pos += 1
     if first < 0x80:
@@ -160,7 +163,81 @@ def _der_read_tlv(data, pos=0):
     end = pos + length
     if end > len(data):
         raise ValueError("DER truncated value")
-    return tag, data[pos:end], data[pos - (1 + (0 if first < 0x80 else nlen)):end], end
+    return tag, data[pos:end], data[start:end], end
+
+
+_SNAPPY_MAX_BYTES = 32 * 1024 * 1024
+
+
+def _snappy_read_varint(data, pos):
+    val, shift = 0, 0
+    while pos < len(data):
+        b = data[pos]
+        pos += 1
+        val |= (b & 0x7F) << shift
+        if not (b & 0x80):
+            return val, pos
+        shift += 7
+        if shift > 35:
+            raise ValueError("snappy varint overflow")
+    raise ValueError("snappy truncated varint")
+
+
+def _snappy_literal_len(data, pos, tag):
+    lit_len = (tag >> 2) + 1
+    if lit_len <= 60:
+        return lit_len, pos
+    extra = lit_len - 60
+    if pos + extra > len(data):
+        raise ValueError("snappy truncated literal length")
+    return int.from_bytes(data[pos:pos + extra], "little") + 1, pos + extra
+
+
+def _snappy_copy(out, data, pos, tag):
+    kind = tag & 0x03
+    if kind == 1:
+        if pos >= len(data):
+            raise ValueError("snappy truncated copy-1")
+        length = ((tag >> 2) & 0x07) + 4
+        offset = ((tag & 0xE0) << 3) | data[pos]
+        pos += 1
+    else:
+        width = 2 if kind == 2 else 4
+        if pos + width > len(data):
+            raise ValueError("snappy truncated copy")
+        length = (tag >> 2) + 1
+        offset = int.from_bytes(data[pos:pos + width], "little")
+        pos += width
+    if offset == 0 or offset > len(out):
+        raise ValueError(f"snappy invalid copy offset {offset}")
+    for _ in range(length):
+        out.append(out[-offset])
+    return pos
+
+
+def snappy_decompress(data, max_bytes=_SNAPPY_MAX_BYTES):
+    """Pure-Python Snappy raw block decoder (zero extra deps, bounds-checked)."""
+    expected, pos = _snappy_read_varint(data, 0)
+    if expected > max_bytes:
+        raise ValueError(f"snappy output too large: {expected}")
+    out = bytearray()
+    n = len(data)
+    while pos < n:
+        tag = data[pos]
+        pos += 1
+        if (tag & 0x03) == 0:
+            lit_len, pos = _snappy_literal_len(data, pos, tag)
+            if pos + lit_len > n or len(out) + lit_len > expected:
+                raise ValueError("snappy invalid literal bounds")
+            out.extend(data[pos:pos + lit_len])
+            pos += lit_len
+        else:
+            pos = _snappy_copy(out, data, pos, tag)
+            if len(out) > expected:
+                raise ValueError("snappy copy exceeds declared length")
+    if len(out) != expected:
+        raise ValueError(f"snappy length mismatch: {len(out)} != {expected}")
+    return bytes(out)
 
 
 def _der_children(val):
@@ -229,11 +306,27 @@ def _verify_key_sig(pub_key, sig, msg, hash_name="sha256"):
         raise TypeError(f"unsupported public key type: {type(pub_key).__name__}")
 
 
+def _parse_tlogs(doc, target):
+    for tl in doc.get("tlogs") or []:
+        key_id = ((tl.get("logId") or {}).get("keyId") or "").strip()
+        raw_pub = ((tl.get("publicKey") or {}).get("rawBytes") or "").strip()
+        if not key_id or not raw_pub:
+            continue
+        vf = (tl.get("publicKey") or {}).get("validFor") or tl.get("validFor") or {}
+        target.append({
+            "key_id": key_id,
+            "pub_der": base64.b64decode(raw_pub),
+            "hash_alg": "sha256",
+            "start": _parse_iso_utc(vf.get("start")),
+            "end": _parse_iso_utc(vf.get("end")),
+        })
+
+
 def load_trusted_roots(raw_text):
-    """Parse Sigstore `trusted_root.jsonl` (or single JSON) into Fulcio CAs & TSAs."""
+    """Parse Sigstore `trusted_root.jsonl` (or single JSON) into Fulcio CAs, TSAs & Rekor tlogs."""
     from cryptography import x509
 
-    ca_entries, tsa_entries = [], []
+    ca_entries, tsa_entries, tlog_entries = [], [], []
     for raw in raw_text.splitlines():
         line = raw.strip()
         if not line:
@@ -249,7 +342,8 @@ def load_trusted_roots(raw_text):
                 if certs:
                     target.append({"certs": certs, "start": _parse_iso_utc(vf.get("start")),
                                    "end": _parse_iso_utc(vf.get("end"))})
-    return {"cas": ca_entries, "tsas": tsa_entries}
+        _parse_tlogs(doc, tlog_entries)
+    return {"cas": ca_entries, "tsas": tsa_entries, "tlogs": tlog_entries}
 
 
 def _in_valid_for(ts, entry):
@@ -259,24 +353,33 @@ def _in_valid_for(ts, entry):
 
 
 def _verify_x509_at(leaf, intermediates, roots, at_time, required_eku_oid):
-    from cryptography.x509.verification import PolicyBuilder, Store
+    from cryptography import x509
+    from cryptography.x509.verification import Criticality, ExtensionPolicy, PolicyBuilder, Store
 
     store = Store(roots)
-    builder = PolicyBuilder().store(store).time(at_time)
-    if required_eku_oid is not None:
-        from cryptography.x509.verification import ExtensionPolicy
-        builder = builder.extension_policies(
-            ca_policy=ExtensionPolicy.webpki_defaults_ca(),
+    ca_policy = ExtensionPolicy.permit_all().require_present(
+        x509.BasicConstraints, Criticality.AGNOSTIC, None
+    )
+    builder = (
+        PolicyBuilder()
+        .store(store)
+        .time(at_time)
+        .extension_policies(
+            ca_policy=ca_policy,
             ee_policy=ExtensionPolicy.permit_all(),
         )
+    )
     verifier = builder.build_client_verifier()
-    chain = verifier.verify(leaf, intermediates)
+    result = verifier.verify(leaf, intermediates)
+    for ca_cert in list(result.chain)[1:]:
+        bc = ca_cert.extensions.get_extension_for_class(x509.BasicConstraints).value
+        if not bc.ca:
+            raise ValueError(f"intermediate/root cert missing CA BasicConstraints: {ca_cert.subject}")
     if required_eku_oid is not None:
-        from cryptography import x509
         ekus = leaf.extensions.get_extension_for_class(x509.ExtendedKeyUsage).value
         if required_eku_oid not in ekus:
             raise ValueError(f"missing required EKU {required_eku_oid.dotted_string}")
-    return chain
+    return result
 
 
 def _extract_signed_attrs_payload(s_children, tst_der, digest_alg):
@@ -295,6 +398,8 @@ def _extract_signed_attrs_payload(s_children, tst_der, digest_alg):
 
 
 def _match_tsa_cert(certs, sid_bytes):
+    from cryptography import x509
+
     t, v, _ = _der_read_tlv(sid_bytes)[:3]
     if t == 0x30:
         sn = _der_children(v)[1][1]
@@ -302,7 +407,17 @@ def _match_tsa_cert(certs, sid_bytes):
         for c in certs:
             if c.serial_number == target_sn:
                 return c
-    return certs[0]
+        return None
+    if t == 0x80:
+        for c in certs:
+            try:
+                ski = c.extensions.get_extension_for_class(x509.SubjectKeyIdentifier).value.digest
+            except x509.ExtensionNotFound:
+                continue
+            if ski == v:
+                return c
+        return None
+    return certs[0] if certs else None
 
 
 def _parse_tst_info(tst_der, target_sig_bytes):
@@ -321,22 +436,29 @@ def _verify_tsa_signer(sd_ch, tst_der, gen_time, tsa_entries):
 
     tsa_certs = []
     for t, v, _ in sd_ch:
-        if t == 0xA0:
+        if t == 0xA0 and v:
             tsa_certs = [x509.load_der_x509_certificate(raw) for _, _, raw in _der_children(v)]
     si_list = [v for t, v, _ in sd_ch if t == 0x31]
-    if not si_list or not tsa_certs:
+    if not si_list:
+        raise ValueError("RFC3161 token missing SignerInfo")
+    valid_entries = [e for e in tsa_entries if _in_valid_for(gen_time, e)]
+    if not valid_entries:
+        raise ValueError("no trusted TSA root valid at timestamp time")
+    candidates = tsa_certs or [c for e in valid_entries for c in e["certs"]]
+    if not candidates:
         raise ValueError("RFC3161 token missing SignerInfo or TSA certificate")
     si_ch = _der_children(_der_children(si_list[-1])[0][1])
     digest_alg = _OID_NAMES.get(_der_oid(_der_children(si_ch[2][1])[0][1]), "sha256")
     payload = _extract_signed_attrs_payload(si_ch, tst_der, digest_alg)
     tsa_sig = si_ch[-1][1]
-    leaf_tsa = _match_tsa_cert(tsa_certs, si_ch[1][2])
+    leaf_tsa = _match_tsa_cert(candidates, si_ch[1][2])
+    if leaf_tsa is None:
+        raise ValueError("RFC3161 TSA signer certificate not found in token or trusted_root")
     _verify_key_sig(leaf_tsa.public_key(), tsa_sig, payload, hash_name=digest_alg)
-    all_roots = [c for e in tsa_entries for c in e["certs"] if _in_valid_for(gen_time, e)]
-    if not all_roots:
-        raise ValueError("no trusted TSA root valid at timestamp time")
-    _verify_x509_at(leaf_tsa, [c for c in tsa_certs if c != leaf_tsa], all_roots, gen_time,
-                    ExtendedKeyUsageOID.TIME_STAMPING)
+    roots = [e["certs"][-1] for e in valid_entries]
+    inters = [c for e in valid_entries for c in e["certs"][:-1] if c != leaf_tsa]
+    inters.extend(c for c in tsa_certs if c != leaf_tsa and c not in inters)
+    _verify_x509_at(leaf_tsa, inters, roots, gen_time, ExtendedKeyUsageOID.TIME_STAMPING)
 
 
 def verify_rfc3161_timestamp(ts_der, dsse_sig_bytes, tsa_entries):
@@ -392,8 +514,8 @@ def _extract_bundle_subjects(stmt, repo, tag, expected_commit_sha):
     want_purl = f"pkg:github/{repo}@{tag}"
     commit_sha, asset_digests = None, {}
     for s in stmt.get("subject") or []:
-        name, dig = s.get("name"), s.get("digest") or {}
-        if name == want_purl:
+        name, uri, dig = s.get("name"), s.get("uri"), s.get("digest") or {}
+        if uri == want_purl or name == want_purl:
             commit_sha = _parse_purl_sha1(dig)
         elif isinstance(name, str) and "sha256" in dig:
             _record_asset_subject(asset_digests, name, dig["sha256"])
@@ -404,7 +526,48 @@ def _extract_bundle_subjects(stmt, repo, tag, expected_commit_sha):
     return asset_digests, commit_sha
 
 
-def _verify_bundle_crypto(bundle, roots, expected_san=None, san_pattern=None):
+def _verify_rekor_tlog(tlog_entry, payload_bytes, sig_b64, tlog_roots):
+    from cryptography.hazmat.primitives import serialization
+
+    key_id = ((tlog_entry.get("logId") or {}).get("keyId") or "").strip()
+    int_time = int(tlog_entry["integratedTime"])
+    gen_time = datetime.datetime.fromtimestamp(int_time, tz=datetime.timezone.utc)
+    matches = [tl for tl in tlog_roots if tl["key_id"] == key_id and _in_valid_for(gen_time, tl)]
+    if not matches:
+        raise ValueError(f"untrusted Rekor tlog keyId {key_id!r}")
+    set_b64 = ((tlog_entry.get("inclusionPromise") or {}).get("signedEntryTimestamp") or "").strip()
+    if not set_b64:
+        raise ValueError("Rekor tlog entry missing signedEntryTimestamp")
+    signed_obj = {
+        "body": tlog_entry["canonicalizedBody"],
+        "integratedTime": int_time,
+        "logID": base64.b64decode(key_id).hex(),
+        "logIndex": int(tlog_entry["logIndex"]),
+    }
+    msg = json.dumps(signed_obj, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    pub = serialization.load_der_public_key(matches[0]["pub_der"])
+    _verify_key_sig(pub, base64.b64decode(set_b64), msg, hash_name=matches[0]["hash_alg"])
+    cb = json.loads(base64.b64decode(tlog_entry["canonicalizedBody"]).decode("utf-8"))
+    spec = cb.get("spec") or {}
+    if (spec.get("payloadHash") or {}).get("value") != hashlib.sha256(payload_bytes).hexdigest():
+        raise ValueError("Rekor entry payloadHash mismatch")
+    cb_sigs = spec.get("signatures") or []
+    if not cb_sigs or cb_sigs[0].get("signature") != sig_b64:
+        raise ValueError("Rekor entry signature mismatch")
+    return gen_time
+
+
+def _bundle_timestamp(vm, sig_bytes, sig_b64, payload_bytes, roots, *, allow_tlog=False):
+    tss = (vm.get("timestampVerificationData") or {}).get("rfc3161Timestamps") or []
+    if tss:
+        return verify_rfc3161_timestamp(base64.b64decode(tss[0]["signedTimestamp"]), sig_bytes, roots["tsas"])
+    tlogs = vm.get("tlogEntries") or []
+    if allow_tlog and tlogs:
+        return _verify_rekor_tlog(tlogs[0], payload_bytes, sig_b64, roots.get("tlogs") or [])
+    raise ValueError("missing GitHub RFC3161 timestamp in bundle")
+
+
+def _verify_bundle_crypto(bundle, roots, expected_san=None, san_pattern=None, *, allow_tlog=False):
     from cryptography import x509
     from cryptography.x509.oid import ExtendedKeyUsageOID
 
@@ -415,17 +578,19 @@ def _verify_bundle_crypto(bundle, roots, expected_san=None, san_pattern=None):
     if dsse.get("payloadType") != "application/vnd.in-toto+json" or not sigs:
         raise ValueError("invalid dsseEnvelope payloadType or empty signatures")
     payload_bytes = base64.b64decode(dsse["payload"])
-    sig_bytes = base64.b64decode(sigs[0]["sig"])
+    sig_b64 = sigs[0]["sig"]
+    sig_bytes = base64.b64decode(sig_b64)
     vm = bundle.get("verificationMaterial") or {}
-    tss = (vm.get("timestampVerificationData") or {}).get("rfc3161Timestamps") or []
-    if not tss:
-        raise ValueError("missing GitHub RFC3161 timestamp in bundle")
-    gen_time = verify_rfc3161_timestamp(base64.b64decode(tss[0]["signedTimestamp"]), sig_bytes, roots["tsas"])
+    gen_time = _bundle_timestamp(vm, sig_bytes, sig_b64, payload_bytes, roots, allow_tlog=allow_tlog)
     leaf = x509.load_der_x509_certificate(base64.b64decode(vm["certificate"]["rawBytes"]))
-    ca_roots = [c for e in roots["cas"] for c in e["certs"] if _in_valid_for(gen_time, e)]
-    if not ca_roots:
+    ca_entries = [e for e in roots["cas"] if _in_valid_for(gen_time, e)]
+    if not ca_entries:
         raise ValueError("no trusted Fulcio/GitHub CA root valid at timestamp")
-    _verify_x509_at(leaf, [], ca_roots, gen_time, ExtendedKeyUsageOID.CODE_SIGNING)
+    ca_roots = [e["certs"][-1] for e in ca_entries]
+    ca_inters = [c for e in ca_entries for c in e["certs"][:-1]]
+    chain_raw = ((vm.get("x509CertificateChain") or {}).get("certificates")) or []
+    ca_inters.extend(x509.load_der_x509_certificate(base64.b64decode(c["rawBytes"])) for c in chain_raw)
+    _verify_x509_at(leaf, [c for c in ca_inters if c != leaf], ca_roots, gen_time, ExtendedKeyUsageOID.CODE_SIGNING)
     _check_san_uri_match(leaf, expected_uri=expected_san, pattern=san_pattern)
     ptype = dsse["payloadType"].encode("ascii")
     pae = (b"DSSEv1 " + str(len(ptype)).encode("ascii") + b" " + ptype + b" "
@@ -437,20 +602,21 @@ def _verify_bundle_crypto(bundle, roots, expected_san=None, san_pattern=None):
 def verify_sigstore_release_bundle(bundle, roots, repo, tag, expected_commit_sha=None):
     """R5: offline verify GitHub Release Attestation bundle; return `(asset_digests, commit_sha, err)`."""
     try:
-        stmt = _verify_bundle_crypto(bundle, roots, expected_san=GITHUB_RELEASE_SAN_URI)
+        stmt = _verify_bundle_crypto(bundle, roots, expected_san=GITHUB_RELEASE_SAN_URI, allow_tlog=False)
         digests, commit_sha = _extract_bundle_subjects(stmt, repo, tag, expected_commit_sha)
         return digests, commit_sha, None
     except Exception as exc:                                    # noqa: BLE001
         return None, None, f"{type(exc).__name__}: {exc}"
 
 
-def verify_slsa_provenance_bundle(bundle, roots, repo, tag, attested_assets):
-    """R5 optional SLSA v1: verify workflow SAN + subject digests match `attested_assets`."""
+def verify_slsa_provenance_bundle(bundle, roots, repo, tag, attested_assets, *, workflow_ref=None):
+    """R5 optional SLSA v1: verify workflow SAN (TSA or Rekor tlog) + subject digests match `attested_assets`."""
     try:
+        want_ref = workflow_ref or f"refs/tags/{tag}"
         san_pat = re.compile(
-            rf"^https://github\.com/{re.escape(repo)}/\.github/workflows/[^@]+@refs/tags/{re.escape(tag)}$"
+            rf"^https://github\.com/{re.escape(repo)}/\.github/workflows/[^@]+@{re.escape(want_ref)}$"
         )
-        stmt = _verify_bundle_crypto(bundle, roots, san_pattern=san_pat)
+        stmt = _verify_bundle_crypto(bundle, roots, san_pattern=san_pat, allow_tlog=True)
         if stmt.get("_type") != INTOTO_STATEMENT_TYPE:
             return f"unexpected SLSA _type: {stmt.get('_type')!r}"
         if stmt.get("predicateType") != SLSA_PREDICATE_TYPE:
@@ -1050,6 +1216,35 @@ def _selftest_v2_cases(case):
     _selftest_v2_extra_cases(case, repo, rel, lic_raw, bundle, roots, assets, commit_sha)
 
 
+def _selftest_real_github_fixtures(case):
+    fx = os.path.join(HERE, "scripts", "fixtures")
+    raw_tlv = _der_read_tlv(b"\x30\x03\x02\x01\x05", 0)[2]
+    case("★ _der_read_tlv raw_tlv 保留首字节 tag", lambda: raw_tlv == b"\x30\x03\x02\x01\x05")
+
+    sn_path = os.path.join(fx, "cli-v2.108.0-bundle.json.sn")
+    case("★ 真实 GitHub cli/cli bundle_url (.json.sn) Snappy 解压通过",
+         lambda: json.loads(snappy_decompress(open(sn_path, "rb").read()).decode("utf-8"))["mediaType"] == BUNDLE_MEDIA_TYPE)
+
+    roots = load_trusted_roots(open(DEFAULT_TRUSTED_ROOT, encoding="utf-8").read())
+    uv_rel_b = json.load(open(os.path.join(fx, "uv-0.14.0-release-v0.2.bundle.json"), encoding="utf-8"))
+    digs, csha, err = verify_sigstore_release_bundle(
+        uv_rel_b, roots, "astral-sh/uv", "0.14.0", "5fa93ac02c84eea0a6dd6eb672562b94d79a75a6"
+    )
+    case("★ 真实 GitHub astral-sh/uv@0.14.0 release/v0.2 离线验签通过（空 TSA certs + subject.uri）",
+         lambda: err is None and csha == "5fa93ac02c84eea0a6dd6eb672562b94d79a75a6" and len(digs or {}) == 42)
+
+    uv_slsa_b = json.load(open(os.path.join(fx, "uv-0.14.0-slsa-v1.bundle.json"), encoding="utf-8"))
+    sample_subset = {k: digs[k] for k in ("dist-manifest.json", "source.tar.gz") if k in (digs or {})}
+    case("★ 真实 GitHub astral-sh/uv@0.14.0 SLSA v1 Rekor tlogEntries 离线验签通过",
+         lambda: len(sample_subset) == 2 and verify_slsa_provenance_bundle(
+             uv_slsa_b, roots, "astral-sh/uv", "0.14.0", sample_subset, workflow_ref="refs/heads/main"
+         ) is None)
+    case("★ 真实 GitHub SLSA v1 默认仍拒非 @refs/tags/<tag> 引用",
+         lambda: verify_slsa_provenance_bundle(
+             uv_slsa_b, roots, "astral-sh/uv", "0.14.0", sample_subset
+         ) is not None)
+
+
 def _selftest():
     cases = []
 
@@ -1066,6 +1261,7 @@ def _selftest():
     case("★ source 取数失败 ⇒ **抛异常**（不许静默产出空目录）", _st_fetch_fail_propagates)
     case("★ 瞬断重试：前两次网络失败、第三次成功 ⇒ 仍上架（测不到 ≠ 不存在）", _st_transient_then_ok)
     _selftest_v2_cases(case)
+    _selftest_real_github_fixtures(case)
 
     bad = 0
     for label, ok, err in cases:
@@ -1114,6 +1310,19 @@ def _collect_superseded_map(sources):
     return sup
 
 
+def _unpack_attestation_item(item, fetch_bytes=None):
+    bundle = item.get("bundle")
+    if isinstance(bundle, dict):
+        return bundle
+    burl = item.get("bundle_url")
+    if not burl:
+        return {}
+    raw = (fetch_bytes or http_get)(burl)
+    if burl.split("?", 1)[0].endswith(".sn") or (raw and raw.lstrip()[:1] != b"{"):
+        raw = snappy_decompress(raw)
+    return json.loads(raw.decode("utf-8"))
+
+
 def _gh_fetch_release_attestation(token):
     def _fetch(repo, rel, assets):
         tag = rel.get("tag_name") or "?"
@@ -1123,7 +1332,7 @@ def _gh_fetch_release_attestation(token):
         att = gh_json(f"{GITHUB_API}/repos/{repo}/attestations/{lic_dig}", token)
         rel_bundle, slsa_bundle = None, None
         for item in att.get("attestations") or []:
-            bundle = item.get("bundle") or {}
+            bundle = _unpack_attestation_item(item)
             stmt = json.loads(base64.b64decode((bundle.get("dsseEnvelope") or {}).get("payload", "")))
             ptype = stmt.get("predicateType")
             if ptype == RELEASE_PREDICATE_TYPE and rel_bundle is None:
@@ -1147,13 +1356,22 @@ def _expires_iso(now_iso):
     return dt.strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
+def _parse_cli_opt(argv, flag, default=None):
+    if flag not in argv:
+        return default
+    idx = argv.index(flag)
+    return argv[idx + 1] if idx + 1 < len(argv) else default
+
+
 def main(argv):
     if "--selftest" in argv:
         return _selftest()
     dry = "--dry-run" in argv
     req_slsa = "--require-slsa" in argv
-    out = argv[argv.index("--out") + 1] if "--out" in argv else os.path.join(HERE, "site", "catalogue.json")
-    tr_path = argv[argv.index("--trusted-root") + 1] if "--trusted-root" in argv else DEFAULT_TRUSTED_ROOT
+    out = _parse_cli_opt(argv, "--out", os.path.join(HERE, "site", "catalogue.json"))
+    prev_path = _parse_cli_opt(argv, "--prev", out)
+    att_out = _parse_cli_opt(argv, "--attestations-out", os.path.dirname(os.path.abspath(out)))
+    tr_path = _parse_cli_opt(argv, "--trusted-root", DEFAULT_TRUSTED_ROOT)
 
     src_doc = json.load(open(SOURCES, encoding="utf-8"))
     sources = src_doc.get("sources") or []
@@ -1173,7 +1391,7 @@ def main(argv):
         roots=roots, fetch_bundle=_gh_fetch_release_attestation(token),
         bundles_out=bundles_out, require_slsa=req_slsa,
     )
-    prev = json.load(open(out, encoding="utf-8")).get("releases", []) if os.path.isfile(out) else []
+    prev = json.load(open(prev_path, encoding="utf-8")).get("releases", []) if prev_path and os.path.isfile(prev_path) else []
     v2_repos = {s["repo"] for s in sources}
     releases = apply_retractions(
         prev, releases, v2_repos, now,
@@ -1184,7 +1402,7 @@ def main(argv):
     doc = {"schema": 1,
            "note": ("This site hosts zero bytes of any release. This file is DERIVED "
                     "by scripts/sync-catalogue.py from each repo's releases -- do not "
-                    "edit by hand. Every entry passed v2 R1-R5 (Immutable Release "
+                    "edit by hand. Every entry passed v2.1 R1-R5 (Immutable Release "
                     "Attestation + L1-L8). Clients never have to handle bad entries."),
            "verified_at": now, "expires_at": _expires_iso(now),
            "releases": releases, "excluded": excluded}
@@ -1196,9 +1414,8 @@ def main(argv):
         print("--dry-run：未写盘")
         return 0
     open(out, "w", encoding="utf-8").write(text)
-    out_dir = os.path.dirname(os.path.abspath(out))
     for rel_p, bdoc in bundles_out.items():
-        dst = os.path.join(out_dir, rel_p)
+        dst = os.path.join(att_out, rel_p)
         os.makedirs(os.path.dirname(dst), exist_ok=True)
         open(dst, "w", encoding="utf-8").write(json.dumps(bdoc, indent=1) + "\n")
     print("已写出 %s" % os.path.relpath(out, HERE))

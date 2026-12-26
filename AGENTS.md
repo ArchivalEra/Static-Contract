@@ -7,7 +7,7 @@
 - **原则与机器判据**：住 [PRINCIPLES.md](./PRINCIPLES.md)（由 `zreflect/doc.py` 与 `reflect-local/principles.json` 渲染，每次提交真跑复验）。
 - **活状态与计数**：住 [STATE.md](./STATE.md) 与 `FACTS.json`（只采集一次，引用写 `[[键名]]`）。
 - **配置与门禁入口**：`knobs.json`；总入口 `python3 zreflect/registry.py --run commit`；Trust v2 锚点在 `ANCHORS.json`，扩展与局部钩子在 `reflect-local/`。
-- **悬案与翻案**：未决事项住 `questions/*.md`（带 `**Status:**` 与可执行 `**Settling:**`），已翻案旧断言进 `retractions.json` / `invariants.json`。
+- **悬案与翻案**：未决事项住 `questions/*.md`（带 `**Status:**` 与可执行 `**Settling:**`），已翻案旧断言进 `retractions.json`。
 - **历史与踩坑**：所有非公示历史、已定案裁定原文与被推翻的事实住 [HISTORY.md](./HISTORY.md)（非扫描面）；跨仓通信走 T3 跨线程消息，不使用仓库内邮箱。
 - **新会话续接**：不写 `handoff`，每次现算 `python3 zreflect/next.py`（或手动运行 `printf '%s' '{"cwd":"'"$PWD"'"}' | .kimi-code/hooks/einfacht-next.sh`）。
 

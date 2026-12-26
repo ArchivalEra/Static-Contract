@@ -13,7 +13,7 @@ No waivers and no silent downgrade:
     `*.asc`, `*.sigstore.json`), and v4 `manifest.json` inside staged v2 releases.
 
 Usage:
-  python3 tools/check-release-v2.py --base <release_dir>
+  python3 tools/check-release-v2.py --base <release_dir> [--tag <tag>]
   python3 tools/check-release-v2.py <release_dir>
   python3 tools/check-release-v2.py --selftest
 """
@@ -71,7 +71,7 @@ def forbidden_release_asset_reason(name):
     if name in FORBIDDEN_RIGHTS_NAMES:
         return "R1 forbidden Einfacht/legacy file (use licenses.json)"
     if name == MANIFEST_NAME:
-        return "R4 forbidden v4 chunk manifest.json inside v2 release"
+        return "R4 forbidden v4 chunk manifest.json inside v2.1 release"
     if name.startswith("SHA256SUMS"):
         return "R1 forbidden SHA256SUMS* (replaced by GitHub Immutable Release Attestation)"
     if any(name.endswith(sfx) for sfx in FORBIDDEN_SIG_SUFFIXES):
@@ -115,9 +115,26 @@ def _collect_license_files(doc, ok):
     return meta
 
 
-def _check_licenses(base_dir, files, ok):
+_HEX40_RE = re.compile(r"[0-9a-f]{40}")
+
+
+def _check_tag_alignment(doc, tag, ok):
+    if not tag:
+        return
+    ver = doc.get("version") or ""
+    tag_norm = tag[1:] if tag.startswith("v") else tag
+    ok("R2 licenses.json version matches --tag", f"{ver!r} vs {tag!r}",
+       ver in (tag, tag_norm), "version does not match release tag")
+    src = doc.get("source")
+    if isinstance(src, str) and src.startswith("https://github.com/"):
+        ok("R2 GitHub source URL matches --tag", src,
+           tag in src or bool(_HEX40_RE.search(src)),
+           f"GitHub source URL does not reference tag {tag!r} or 40-hex commit SHA")
+
+
+def _check_licenses(base_dir, files, ok, tag=None):
     if LICENSES_NAME not in files:
-        ok("R2 licenses.json exists", LICENSES_NAME, False, "missing strict l2 licenses.json")
+        ok("R2 licenses.json exists", LICENSES_NAME, False, "missing strict l2.1 licenses.json")
         return {LICENSES_NAME}
     try:
         with open(os.path.join(base_dir, LICENSES_NAME), encoding="utf-8") as fh:
@@ -126,13 +143,14 @@ def _check_licenses(base_dir, files, ok):
         ok("R2 licenses.json valid JSON", str(exc), False)
         return {LICENSES_NAME}
     _, l2_probs = _L2.check(doc, base_dir=base_dir)
-    ok("R2 strict l2 L1-L8 compliance", "ok" if not l2_probs else l2_probs[0],
+    ok("R2 strict l2.1 L1-L8 compliance", "ok" if not l2_probs else l2_probs[0],
        not l2_probs, "; ".join(l2_probs[:3]))
+    _check_tag_alignment(doc, tag, ok)
     return _collect_license_files(doc, ok)
 
 
-def check_dir(base_dir):
-    """Validate staged release `base_dir` against v2 R1-R4 (zero waivers); return `(results, problems)`."""
+def check_dir(base_dir, tag=None):
+    """Validate staged release `base_dir` against v2.1 R1-R4 (zero waivers); return `(results, problems)`."""
     results = []
     problems = []
 
@@ -148,7 +166,7 @@ def check_dir(base_dir):
         ok("R3 non-empty release directory", "0 files", False, "empty release directory")
         return results, problems
 
-    meta = _check_licenses(base_dir, files, ok)
+    meta = _check_licenses(base_dir, files, ok, tag=tag)
     payloads = sorted(f for f in (files - meta) if forbidden_release_asset_reason(f) is None)
     ok("R3 at least one payload asset", f"{len(payloads)} payload(s)", bool(payloads),
        "release has metadata/license files only and zero deliverables")
@@ -287,6 +305,7 @@ def selftest():
     _selftest_positive(t)
     _selftest_r1(t)
     _selftest_r2_r3(t)
+    _selftest_tag(t)
 
     empty_dir = tempfile.mkdtemp(prefix="v2-empty-")
     try:
@@ -302,13 +321,35 @@ def selftest():
     return EXIT_OK if failed == 0 else EXIT_RED
 
 
+def _selftest_tag(t):
+    tmp = tempfile.mkdtemp(prefix="v2-tag-")
+    try:
+        _make_valid_release(tmp)
+        _, p_ok = check_dir(tmp, tag="v2.4.0")
+        t("--tag matching version and GitHub source -> pass", not p_ok)
+        _, p_ver = check_dir(tmp, tag="v2.5.0")
+        t("--tag mismatched version/source -> R2 fail", any("version does not match" in p for p in p_ver))
+        doc = json.load(open(os.path.join(tmp, LICENSES_NAME), encoding="utf-8"))
+        doc["source"] = "https://github.com/example-org/polymath-studio/tree/v2.3.0"
+        _write_file(tmp, LICENSES_NAME, json.dumps(doc))
+        _, p_src = check_dir(tmp, tag="v2.4.0")
+        t("--tag stale GitHub source URL -> R2 fail", any("source URL does not reference tag" in p for p in p_src))
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
 def _parse_cli_args(argv):
-    base_dir, pos, i = None, [], 0
+    base_dir, tag, pos, i = None, None, [], 0
     while i < len(argv):
         if argv[i] == "--base":
             if i + 1 >= len(argv):
-                return None
+                return None, None
             base_dir = argv[i + 1]
+            i += 2
+        elif argv[i] == "--tag":
+            if i + 1 >= len(argv):
+                return None, None
+            tag = argv[i + 1]
             i += 2
         else:
             pos.append(argv[i])
@@ -316,8 +357,8 @@ def _parse_cli_args(argv):
     if not base_dir and len(pos) == 1:
         base_dir = pos[0]
     elif pos:
-        return None
-    return base_dir
+        return None, None
+    return base_dir, tag
 
 
 def main(argv):
@@ -326,11 +367,11 @@ def main(argv):
         return EXIT_FATAL
     if "--selftest" in argv:
         return selftest()
-    base_dir = _parse_cli_args(argv)
+    base_dir, tag = _parse_cli_args(argv)
     if not base_dir:
         print("FATAL: provide <release_dir> or --base <release_dir>", file=sys.stderr)
         return EXIT_FATAL
-    results, problems = check_dir(base_dir)
+    results, problems = check_dir(base_dir, tag=tag)
     for label, detail, ok_ in results:
         print(f"{'PASS' if ok_ else 'fail'} | {label}" + (f" :: {detail}" if detail else ""))
     if problems:

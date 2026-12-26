@@ -21,12 +21,13 @@ MODULE = module_meta(
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 
-def _one(cmd):
-    """Run one bare-value shell command; return stripped stdout or None on failure."""
+def _run_argv(argv):
+    """Run one argv list with shell=False; return stripped stdout or None on failure."""
+    exe = [sys.executable if a == "{python}" else a for a in argv]
     try:
         p = subprocess.run(
-            cmd,
-            shell=True,
+            exe,
+            shell=False,
             capture_output=True,
             text=True,
             encoding="utf-8",
@@ -40,17 +41,30 @@ def _one(cmd):
     return p.stdout.strip()
 
 
+def _pass_count_argv(tool):
+    """Return a cross-platform argv counting `^PASS` lines from `<tool> --selftest`."""
+    code = (
+        "import subprocess,sys;"
+        f"p=subprocess.run([sys.executable,{tool!r},'--selftest'],"
+        "stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,text=True,encoding='utf-8');"
+        "sys.exit(p.returncode) if p.returncode else "
+        "print(sum(1 for l in p.stdout.splitlines() if l.startswith('PASS')))"
+    )
+    return ["{python}", "-c", code]
+
+
 def measure():
-    """Measure all live disk facts for Static-Contract."""
+    """Measure all live disk facts for Static-Contract using structured shell=False steps."""
     facts = {}
 
     n_specs = len(glob.glob(os.path.join(REPO, "specs", "*.md")))
     if n_specs:
+        argv = ["{python}", "-c", "import glob;print(len(glob.glob('specs/*.md')))"]
         facts["specs_md"] = fact(
             n_specs,
-            "test -d specs && ls specs/*.md | wc -l",
-            "specs/",
-            "contract canon + evolution history document count (canon = v4)",
+            source="specs/",
+            note="contract canon + evolution history document count (canon = v4)",
+            steps=[{"argv": argv}],
         )
 
     for key, tool, what in (
@@ -85,33 +99,41 @@ def measure():
             "channel verifier selftest pass count (fingerprint + owned routing)",
         ),
     ):
-        cmd = f"test -f {tool} && python3 {tool} --selftest 2>/dev/null | grep -c '^PASS'"
-        n = _one(cmd)
+        argv = _pass_count_argv(tool)
+        n = _run_argv(argv)
         if n is not None and n.isdigit():
-            facts[key] = fact(int(n), cmd, tool, what)
+            facts[key] = fact(int(n), source=tool, note=what, steps=[{"argv": argv}])
 
     cat_path = os.path.join(REPO, "site", "catalogue.json")
     if os.path.isfile(cat_path):
-        cmd = "python3 -c \"import json;print(len(json.load(open('site/catalogue.json'))['releases']))\""
-        n_rel = _one(cmd)
+        argv = [
+            "{python}",
+            "-c",
+            "import json;print(len(json.load(open('site/catalogue.json',encoding='utf-8'))['releases']))",
+        ]
+        n_rel = _run_argv(argv)
         if n_rel is not None and n_rel.isdigit():
             facts["catalogue_releases"] = fact(
                 int(n_rel),
-                cmd,
-                "site/catalogue.json",
-                "release entries in the fallback catalogue (must stay 0)",
+                source="site/catalogue.json",
+                note="release entries in the fallback catalogue (must stay 0)",
+                steps=[{"argv": argv}],
             )
 
     ret_path = os.path.join(REPO, "retractions.json")
     if os.path.isfile(ret_path):
-        cmd = "python3 -c \"import json;print(len(json.load(open('retractions.json'))['retractions']))\""
-        n_ret = _one(cmd)
+        argv = [
+            "{python}",
+            "-c",
+            "import json;print(len(json.load(open('retractions.json',encoding='utf-8'))['retractions']))",
+        ]
+        n_ret = _run_argv(argv)
         if n_ret is not None and n_ret.isdigit():
             facts["retractions_count"] = fact(
                 int(n_ret),
-                cmd,
-                "retractions.json",
-                "retracted assertions guarded against resurfacing",
+                source="retractions.json",
+                note="retracted assertions guarded against resurfacing",
+                steps=[{"argv": argv}],
             )
 
     return facts

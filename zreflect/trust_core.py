@@ -36,10 +36,7 @@ ACTIVE_RECEIPT_ACTIONS = frozenset({
 })
 _NON_DELEGABLE_ACTIONS = (KEY_ROTATE_ACTION, SUITE_SWITCH_ACTION)
 CONTROLLED_FILES = frozenset({"PRINCIPLES.md", _KNOBS_JSON, "ruff.toml"})
-POLICY_KNOBS = (
-    "REFLECT_SECRETS", "REFLECT_INVARIANTS",
-    "REFLECT_LOCKS", "REFLECT_PINS", "REFLECT_AB", "REFLECT_WORLD", "REFLECT_DOCTOR",
-)
+POLICY_KNOBS = ("REFLECT_SECRETS", "REFLECT_DOCTOR")
 
 
 def sha256_bytes(data):
@@ -108,9 +105,28 @@ NONE_LIKE = (_NOT_EXISTS, "none", "None", "n/a", "N/A")
 _NONE_RE = re.compile(r"(?i)^(?:%s)(?:\s|$|--|—)" % "|".join(re.escape(w) for w in NONE_LIKE))
 
 
+def canonical_settling(val):
+    """Return canonical string form for structured settling values, preserving legacy strings untouched."""
+    if isinstance(val, str):
+        return val
+    if val is None:
+        return ""
+    return canonical_json(val).decode("utf-8")
+
+
 def is_none_like(val):
-    """True when `Settling:` value is empty or matches `NONE_LIKE` (`none` / `n/a` / `不存在`)."""
-    s = (val or "").strip()
+    """True when `Settling:` value is empty, matches `NONE_LIKE`, or is JSON `kind: 'none'`."""
+    if isinstance(val, dict):
+        return val.get("kind") == "none"
+    if not isinstance(val, str):
+        return val is None
+    s = val.strip()
+    if s.startswith("{"):
+        try:
+            obj = json.loads(s)
+            return isinstance(obj, dict) and obj.get("kind") == "none"
+        except ValueError:
+            return False
     return not s or bool(_NONE_RE.match(s))
 
 
@@ -119,7 +135,7 @@ def question_snapshot(text, status, settling, body):
     return {
         "sha256": sha256_text(text),
         "status": (status or "").lower(),
-        "settling": settling or "",
+        "settling": canonical_settling(settling),
         "body_sha256": sha256_text(body),
     }
 
@@ -131,7 +147,9 @@ def _question_transition_exempt(old_status, old_settling, old_body_sha,
                                 new_status, new_settling, new_body_sha):
     if not old_body_sha or new_body_sha != old_body_sha:
         return False
-    if (new_settling or "").strip() != (old_settling or "").strip():
+    old_s = old_settling.strip() if isinstance(old_settling, str) else canonical_settling(old_settling)
+    new_s = new_settling.strip() if isinstance(new_settling, str) else canonical_settling(new_settling)
+    if new_s != old_s:
         return False
     old_st, new_st = (old_status or "").lower(), (new_status or "").lower()
     if new_st == "resolved":
@@ -213,18 +231,17 @@ def is_revoked(body, revoked_ids):
     return None
 
 
-def _verify_envelope_meta(rec, *, repo_name, action, target, pub_b64, revoked_ids, now, check_expiry=True):
+def _verify_envelope_meta(rec, *, repo_name, action, target, pub_b64, revoked_ids, now):
     if not isinstance(rec, dict) or not pub_b64:
         return None, [M("approval.receipt_required", action=action, target=target)]
     body = receipt_body(rec)
     rev_hit = is_revoked(body, revoked_ids)
     if rev_hit is not None:
-        return None, [M("approval.revoked", id=rev_hit, target=target)]
+        return None, [M("approval.revoked", id=rev_hit)]
     rid = str(body.get("id") or body.get("receipt_id") or "")
-    if check_expiry:
-        exp = parse_iso(body.get("expires_at"))
-        if exp is None or exp <= (now or datetime.now(timezone.utc)):
-            return None, [M("approval.expired", id=rid, target=target)]
+    exp = parse_iso(body.get("expires_at"))
+    if exp is None or exp <= (now or datetime.now(timezone.utc)):
+        return None, [M("approval.expired", id=rid)]
     if body.get("repo") != repo_name or body.get("action") != action or (body.get("target") or body.get("target_path")) != target:
         return None, [M("approval.scope_mismatch", action=action, target=target)]
     if action in _NON_DELEGABLE_ACTIONS and body.get("delegation_id"):
@@ -562,8 +579,6 @@ def eval_local_scripts(expected_map, actual_map, *, lock_core, receipt, repo_nam
 def _local_map(anc):
     if "local_scripts" in anc:
         return anc.get("local_scripts") or {}
-    if "custom_scripts" in anc:
-        return anc.get("custom_scripts") or {}
     return None
 
 
@@ -649,7 +664,7 @@ def eval_question_entry(rel, prev, cur, *, receipt, repo_name, pub, revoked, ver
 
 def eval_policy_files(expected_map, actual_map, *, receipt, repo_name, pub_b64,
                       pq_pub=None, revoked_ids=(), now=None, verify_sig_fn=None):
-    """Verify active policy JSONs (`secrets.json`, `invariants.json`, `right.json`, etc.) against `ANCHORS.json`."""
+    """Verify active policy JSONs (`secrets.json`, `doctor.json`, etc.) against `ANCHORS.json`."""
     exp = {} if expected_map is None else expected_map
     act = {} if actual_map is None else actual_map
     if not _is_valid_hash_map(exp) or not _is_valid_hash_map(act):
@@ -748,6 +763,24 @@ def eval_key_rotation(head_anchors, cur_anchors, *, receipt, repo_name, pub, pq_
     )
 
 
+def _eval_local_anchor(head_anchors, cur_anchors, *, receipt, repo_name, pub, pq_pub, revoked, verify_sig_fn):
+    if "custom_scripts" in cur_anchors and "local_scripts" not in cur_anchors:
+        return [M("approval.anchors_broken")]
+    if "custom_scripts" in head_anchors and "local_scripts" not in head_anchors:
+        if not (head_anchors.get("schema") == 1 and cur_anchors.get("schema") == 2):
+            return [M("approval.anchors_broken")]
+        return eval_local_scripts(
+            head_anchors["custom_scripts"], cur_anchors.get("local_scripts") or {}, lock_core=True,
+            receipt=receipt, repo_name=repo_name, pub_b64=pub, pq_pub=pq_pub,
+            revoked_ids=revoked, verify_sig_fn=verify_sig_fn,
+        )
+    hl, cl = _local_map(head_anchors), _local_map(cur_anchors)
+    if hl is None:
+        return []
+    return eval_local_scripts(hl, cl or {}, lock_core=True, receipt=receipt, repo_name=repo_name,
+                              pub_b64=pub, pq_pub=pq_pub, revoked_ids=revoked, verify_sig_fn=verify_sig_fn)
+
+
 def eval_anchors_integrity(head_anchors, cur_anchors, *, receipt, repo_name, verify_sig_fn=None,
                            disk_questions=None):
     """Verify `ANCHORS.json` was not weakened relative to `HEAD:ANCHORS.json`."""
@@ -776,10 +809,10 @@ def eval_anchors_integrity(head_anchors, cur_anchors, *, receipt, repo_name, ver
                               prev_sha256=head_anchors.get("knobs_sha256", "NONE"),
                               target_sha256=cur_anchors.get("knobs_sha256", "NONE"),
                               pub_b64=pub, pq_pub=pq_pub, revoked_ids=revoked, verify_sig_fn=verify_sig_fn)
-    hl, cl = _local_map(head_anchors), _local_map(cur_anchors)
-    if hl is not None:
-        out += eval_local_scripts(hl, cl or {}, lock_core=True, receipt=receipt, repo_name=repo_name,
-                                  pub_b64=pub, pq_pub=pq_pub, revoked_ids=revoked, verify_sig_fn=verify_sig_fn)
+    out += _eval_local_anchor(
+        head_anchors, cur_anchors, receipt=receipt, repo_name=repo_name,
+        pub=pub, pq_pub=pq_pub, revoked=revoked, verify_sig_fn=verify_sig_fn,
+    )
     out += _eval_principles_anchor(head_anchors, cur_anchors, receipt=receipt, repo_name=repo_name,
                                    pub=pub, pq_pub=pq_pub, revoked=revoked, verify_sig_fn=verify_sig_fn)
     if "policy_files" in head_anchors or "policy_files" in cur_anchors:
@@ -809,7 +842,7 @@ def _selftest_migration():
         "knobs_sha256": "aaa",
         "questions_dir": "questions",
         "custom_scripts": {"reflect-local/measure_app.py": "bbb"},
-        "off_gates": ["check_ab.py"],
+        "off_gates": ["doctor.py"],
         "policy_files": {"secrets.json": "sss"},
         "principles": {"doc_py_sha256": "ccc", "principles_md_sha256": "ddd", "no_principles": False},
         "questions": {_T_Q: {"sha256": "eee", "status": "resolved", "settling": _T_CMD, "body_sha256": "fff"}},
@@ -939,20 +972,34 @@ def _selftest_qdir_change(base, rec, req_code):
     )
 
 
+def _selftest_v1_v2_local_anchor(base, rec, req_code):
+    v1_head = {k: v for k, v in base.items() if k != "local_scripts"}
+    v1_head.update(schema=1, custom_scripts={"reflect-local/a.py": "h1"})
+    v2_same = dict(base, schema=2, local_scripts={"reflect-local/a.py": "h1"})
+    v2_chg = dict(base, schema=2, local_scripts={"reflect-local/a.py": "h2"})
+    v2_unmig = {k: v for k, v in base.items() if k != "local_scripts"}
+    v2_unmig.update(schema=2, custom_scripts={"reflect-local/a.py": "h1"})
+    return (
+        eval_anchors_integrity(v1_head, v2_same, receipt=rec, repo_name=_T_ORG) == []
+        and [p.code for p in eval_anchors_integrity(v1_head, v2_chg, receipt=rec, repo_name=_T_ORG)] == [req_code]
+        and [p.code for p in eval_anchors_integrity(v1_head, v2_unmig, receipt=rec, repo_name=_T_ORG)] == [_T_BROKEN]
+        and [p.code for p in eval_anchors_integrity(v2_unmig, v2_same, receipt=rec, repo_name=_T_ORG)] == [_T_BROKEN]
+    )
+
+
 def _selftest_anchors_integrity():
     base = {
         "schema": 2, "repo": _T_ORG, "approver_pub": "PUB", "lock_core": True,
         "revoked_ids": ["r1"], "suite_seq": 1, "knobs_sha256": "k1", "questions_dir": "questions",
         "local_scripts": {}, "off_gates": [],
-        "principles": {"doc_py_sha256": "d1", "principles_md_sha256": "p1", "no_principles": False},
+        "principles": {"principles_md_sha256": "p1", "no_principles": False},
         "questions": {_T_Q: {"sha256": "q1", "status": "ready-for-agent", "settling": _T_CMD, "body_sha256": "b1"}},
     }
     rec: dict[str, list[dict[str, object]]] = {"receipts": []}
     req_code = "approval.receipt_required"
-    cleaned_pr = dict(base, principles={"principles_md_sha256": "p1", "no_principles": False})
-    if eval_anchors_integrity(base, dict(base), receipt=rec, repo_name=_T_ORG) != [] or eval_anchors_integrity(base, cleaned_pr, receipt=rec, repo_name=_T_ORG) != []:
+    if eval_anchors_integrity(base, dict(base), receipt=rec, repo_name=_T_ORG) != []:
         return False
-    co_pr = dict(base, principles={"doc_py_sha256": "d1", "principles_md_sha256": "tampered", "no_principles": False})
+    co_pr = dict(base, principles={"principles_md_sha256": "tampered", "no_principles": False})
     if [p.code for p in eval_anchors_integrity(base, co_pr, receipt=rec, repo_name=_T_ORG)] != [req_code]:
         return False
     co_q = dict(base, questions={_T_Q: {"sha256": "tampered", "status": "resolved", "settling": _T_CMD, "body_sha256": "b2"}})
@@ -1013,6 +1060,7 @@ def _selftest_anchors_integrity():
     ]
     sw_ok = eval_anchors_integrity(sw_head, sw_cur, receipt={"receipts": sw_rec}, repo_name=_T_ORG, verify_sig_fn=dual_rot) == []
     return (_selftest_qdir_change(base, rec, req_code)
+            and _selftest_v1_v2_local_anchor(base, rec, req_code)
             and rot_ok
             and rot_deleg
             and sw_ok
@@ -1118,6 +1166,9 @@ def _cases():
                                      {"body_sha256": b_sha, "settling": _T_CMD})
          and is_none_like("n/a -- wait")
          and is_none_like(_NOT_EXISTS + " -- wait")
+         and is_none_like({"kind": "none", "first_deliverable": "x"})
+         and is_none_like(canonical_settling({"kind": "none", "first_deliverable": "x"}))
+         and not is_none_like({"kind": "command", "steps": [{"argv": ["python3", "-V"]}]})
          and not is_none_like("nonexistent.py")),
         ("★ trust_core.status_triage_guard",
          lambda: is_legal_status_triage(r_human, _T_CMD, "Body", {"status": r_agent, "body_sha256": b_sha, "settling": _T_CMD})

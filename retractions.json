@@ -19,7 +19,7 @@
   {
    "id": "R-003",
    "text": "LicenseRef-nonfree-rust-sort-kernel",
-   "evidence": "python3 tools/check-release-v4.py --selftest",
+   "evidence": "python3 tools/check-release-v2.py --selftest",
    "fixed_in": "HISTORY.md (2026-11-02 retracted; Octave-Full-Wasm uses AGPL-3.0-or-later)"
   },
   {
@@ -49,7 +49,7 @@
   {
    "id": "R-008",
    "text": "vendor/Einfacht",
-   "evidence": "python3 zreflect/registry.py --verify-seal",
+   "evidence": "python3 zreflect/trust.py --verify-seal",
    "fixed_in": "zreflect/SEAL.json (Trust v2 sealed core replaces vendored snapshot)"
   }
  ]

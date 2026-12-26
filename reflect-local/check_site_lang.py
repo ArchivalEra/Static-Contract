@@ -42,10 +42,14 @@ EXPECTED_ARTIFACT = frozenset({
     "files.json",
     "catalogue.json",
     "sources.json",
+    "trusted_root.jsonl",
     "LICENSE",
     "contract/2026-12-06-license-contract-l2.1.md",
     "contract/2026-12-06-release-contract-v2.1.md",
 })
+ATTESTATION_ARTIFACT_RE = re.compile(
+    r"^attestations/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+/[A-Za-z0-9._-]+/attestation\.sigstore\.json$"
+)
 
 
 def _cat_abs(root):
@@ -87,12 +91,12 @@ def check_html_lang(html):
 
 
 def check_publish_surface(dist_dir):
-    """H9: published site artifact set must match `EXPECTED_ARTIFACT` exactly."""
+    """H9: published site artifact set must match `EXPECTED_ARTIFACT` (plus verified attestation bundles)."""
     actual = set()
     for walk_root, _dirs, files in os.walk(dist_dir):
         for f in files:
             actual.add(os.path.relpath(os.path.join(walk_root, f), dist_dir).replace(os.sep, "/"))
-    extra = sorted(actual - EXPECTED_ARTIFACT)
+    extra = sorted(f for f in (actual - EXPECTED_ARTIFACT) if not ATTESTATION_ARTIFACT_RE.fullmatch(f))
     missing = sorted(EXPECTED_ARTIFACT - actual)
     probs = []
     if extra:
@@ -475,10 +479,16 @@ def _cases():
                 full = os.path.join(d, rel)
                 os.makedirs(os.path.dirname(full), exist_ok=True)
                 open(full, "w", encoding="utf-8").write("ok\n")
+            att = os.path.join(d, "attestations/ArchivalEra/LLVM-wasm/v1.0/attestation.sigstore.json")
+            os.makedirs(os.path.dirname(att), exist_ok=True)
+            open(att, "w", encoding="utf-8").write("{}\n")
             if check_publish_surface(d):
                 return False
+            bad_att = os.path.join(d, "attestations/ArchivalEra/LLVM-wasm/v1.0/payload.wasm")
+            open(bad_att, "w", encoding="utf-8").write("bad\n")
             open(os.path.join(d, "STATE.md"), "w", encoding="utf-8").write("leak\n")
-            return len(check_publish_surface(d)) == 1
+            probs = check_publish_surface(d)
+            return len(probs) == 1 and "STATE.md" in probs[0] and "payload.wasm" in probs[0]
 
     def h4_catches_cjk_reason():
         with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False, encoding="utf-8") as fh:

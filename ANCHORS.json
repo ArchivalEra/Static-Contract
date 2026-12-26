@@ -1,31 +1,23 @@
 {
   "approver_pub": "-----BEGIN PUBLIC KEY-----\nMCowBQYDK2VwAyEAvf9ckQEI6CkK30ookgtqjT6I3H0PXzo6ov25212pyDQ=\n-----END PUBLIC KEY-----\n",
-  "knobs_sha256": "c06d99cf9a8264ec1249cd15517b09c2b35850997a0ab8ef6b55af9f7c5e2716",
+  "knobs_sha256": "50cdbc86d088070a222709c02bf42bc0d035beaf38de9efb75929dc31401f3d1",
   "local_scripts": {
     "reflect-local/check_catalogue.py": "a3eebba74fa1fd37e47c4d5c8b761f4657eb30e33b78fe20d1a7a81ac51b3941",
     "reflect-local/check_site_build.py": "8aeea807f1c617987252ce6dc05f0297035ce20312e7508a71f15f03dfd8ef3b",
-    "reflect-local/check_site_lang.py": "c30723a6368cc03ed6e99f0f3fdb490897abf941c7aaef07b435de982d242e0c",
-    "reflect-local/hook.py": "133ef51078819b0c09e9da75d2630a389b991b465991380dfb748a58318fbeea",
-    "reflect-local/measure_static_contract.py": "9077ce52e951ca76f53e5faac1fae2d8d5c75296608df6bf3b0868be32b9c4c2",
-    "reflect-local/principles.json": "02e41a56122050f97acf063792941451f9581220b83e933bbb782bd41e26afca"
+    "reflect-local/check_site_lang.py": "dcbdca877b480086d6d4c8171ea6a511d7b5bc780359c6584c3f1aa8fba371b1",
+    "reflect-local/hook.py": "2f8253f3d3aab217a858ce2b8d475aeb7efbba501b915f2c27d7b331e85fa2f7",
+    "reflect-local/measure_static_contract.py": "1a8b1fd97403bf1d6861fc153392d9080b3970dce8d9fc8f28f1682e67b44aac",
+    "reflect-local/principles.json": "97c25eb3f9c8228eb419e83b81cd69b9789b2127f0780c602f704cfafdd2956f"
   },
   "lock_core": true,
   "off_gates": [
-    "check_ab.py",
-    "check_instruments.py",
-    "check_locks.py",
-    "check_pins.py",
-    "check_right.py",
     "check_secrets.py",
-    "check_world.py",
     "doctor.py"
   ],
-  "policy_files": {
-    "invariants.json": "0e739d7166e939ad9604b310fa68b083272dc9da2beed7bca92402ddf55ad0c7"
-  },
+  "policy_files": {},
   "principles": {
     "no_principles": false,
-    "principles_md_sha256": "61f2764d4e0157a7dcbc1b6669dfd6728d3f6ab0bf16e0dd462465e6fc2afaab"
+    "principles_md_sha256": "7ff99496bd7deef15a168d101c5a7c70dfeb6a12dcec78a21b8d8861b313b3a8"
   },
   "questions": {
     "questions/05-zstd-vs-gzip-on-edgeone.md": {
@@ -63,8 +55,8 @@
   "repo": "ArchivalEra/Static-Contract",
   "revoked_ids": [],
   "schema": 2,
-  "suite_seq": 34,
-  "suite_tree_sha256": "eb77f2450f77a38e7dabcaedbaeef758b748e56e66eff735e7b78f55a9a8e0b0",
+  "suite_seq": 46,
+  "suite_tree_sha256": "117cac104b1d8de4e9f0f2f4e8d82aae2cf68a848b90027daa9ef4945f45df58",
   "upstream_ref": "refs/heads/main",
   "upstream_repo": "ArchivalEra/Einfacht",
   "upstream_workflow": "ArchivalEra/Einfacht/.github/workflows/attest-suite.yml"

@@ -4,13 +4,17 @@ from __future__ import annotations
 
 import ast
 import base64
+import contextlib
 import importlib.util
 import json
 import os
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
+import threading
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -30,8 +34,6 @@ ATTEST_BUNDLE_NAME = trust_core.ATTEST_BUNDLE_NAME
 ANCHORS_FILE = trust_core.ANCHORS_FILE
 RECEIPT_ENV = "EINFACHT_APPROVAL_RECEIPT"
 APPROVER_URL_ENV = "EINFACHT_APPROVER_URL"
-APPROVER_PUB_ENV = "EINFACHT_APPROVER_PUB"
-APPROVER_PQ_PUB_ENV = "EINFACHT_APPROVER_PQ_PUB"
 UPSTREAM_REPO_ENV = "EINFACHT_UPSTREAM_REPO"
 UPSTREAM_WORKFLOW_ENV = "EINFACHT_UPSTREAM_WORKFLOW"
 UPSTREAM_REF_ENV = "EINFACHT_UPSTREAM_REF"
@@ -47,10 +49,8 @@ def default_system_pub_dir():
 
 
 DEFAULT_APPROVER_URL = "http://127.0.0.1:18443"
-_INIT_SYSTEM_PUB_PATH = os.path.join(default_system_pub_dir(), "signing_pub.pem")
-_INIT_SYSTEM_PQ_PUB_PATH = os.path.join(default_system_pub_dir(), "pq_signing_pub.pem")
-SYSTEM_PUB_PATH = _INIT_SYSTEM_PUB_PATH
-SYSTEM_PQ_PUB_PATH = _INIT_SYSTEM_PQ_PUB_PATH
+AUTO_MIN_WAIT_SEC = 120
+AUTO_POLL_INTERVAL_SEC = 2.0
 _RUFF_TOML = "ruff.toml"
 _RECEIPT_FILE = "einfacht-receipt.json"
 _HEAD_PREFIX = "HEAD:"
@@ -66,11 +66,6 @@ _TEST_CONSUMER = "consumer/app"
 _TEST_ORG = "org/r"
 _GATE_OFF = "gate.off"
 _SEAL_CORE = "seal.core"
-PINNED_APPROVER_PUB = (
-    "-----BEGIN PUBLIC KEY-----\n"
-    "MCowBQYDK2VwAyEAvf9ckQEI6CkK30ookgtqjT6I3H0PXzo6ov25212pyDQ=\n"
-    "-----END PUBLIC KEY-----\n"
-)
 
 
 # ---------------------------------------------------------------------------
@@ -88,37 +83,13 @@ def _read_pub_text(path):
         return None
 
 
-def _resolve_pub_source(env_name, system_path):
-    env_pub = (os.environ.get(env_name) or "").strip()
-    if env_pub:
-        if os.path.isfile(env_pub):
-            loaded = _read_pub_text(env_pub)
-            if loaded:
-                return loaded
-        return env_pub + ("\n" if _PEM_HDR in env_pub else "")
-    if os.path.isfile(system_path):
-        loaded = _read_pub_text(system_path)
-        if loaded and _PEM_HDR in loaded:
-            return loaded
-    return None
-
-
-def _active_system_pub_path(filename, current, initial):
-    if current != initial:
-        return current
-    return os.path.join(default_system_pub_dir(), filename)
-
-
-def pinned_approver_pub():
-    """Return `EINFACHT_APPROVER_PUB`, system-installed approver public key PEM, or pinned key."""
-    sys_path = _active_system_pub_path("signing_pub.pem", SYSTEM_PUB_PATH, _INIT_SYSTEM_PUB_PATH)
-    return _resolve_pub_source(APPROVER_PUB_ENV, sys_path) or PINNED_APPROVER_PUB
-
-
-def pinned_pq_pub():
-    """Return optional `EINFACHT_APPROVER_PQ_PUB` or system-installed PQ public key PEM (else `None`)."""
-    sys_pq_path = _active_system_pub_path("pq_signing_pub.pem", SYSTEM_PQ_PUB_PATH, _INIT_SYSTEM_PQ_PUB_PATH)
-    return _resolve_pub_source(APPROVER_PQ_PUB_ENV, sys_pq_path)
+def load_system_pub(filename="signing_pub.pem"):
+    """Load a PEM public key from `default_system_pub_dir()/filename`, else `None`."""
+    sys_path = os.path.join(default_system_pub_dir(), filename)
+    if not os.path.isfile(sys_path):
+        return None
+    loaded = _read_pub_text(sys_path)
+    return loaded if (loaded and _PEM_HDR in loaded) else None
 
 
 def pinned_upstream_contract(root=None, seal_d=None):
@@ -219,12 +190,8 @@ def _sha256_bytes_norm(raw):
 def _load_json_dict(path):
     if not path or not os.path.isfile(path):
         return None
-    try:
-        with open(path, encoding="utf-8") as fh:
-            data = json.load(fh)
-        return data if isinstance(data, dict) else None
-    except (OSError, ValueError):
-        return None
+    data, err = knobs.load_json_dict(path)
+    return None if err is not None else data
 
 
 def _write_json_atomic(path, data, *, indent=2, ensure_ascii=False, sort_keys=True):
@@ -353,17 +320,15 @@ def is_sealed_target(path, root=None, zdir=None):
     return rel in (data.get("files") or {})
 
 
-def _repo_dir_knob(knob, root=None, *, allow_env=False):
+def _repo_dir_knob(knob, root=None):
     default = knobs.REGISTRY[knob][1]
-    if allow_env:
-        return (knobs.get(knob, root) or default).strip("/\\") or default
     cfg = (knobs.repo_config(root) if root else None) or {}
     return (str(cfg.get(knob) or "").strip() or default).strip("/\\") or default
 
 
 def local_dir_name(root=None):
     """Configured consumer local extension directory name (default `reflect-local`)."""
-    return _repo_dir_knob("REFLECT_LOCAL_DIR", root, allow_env=True)
+    return knobs.local_dir_name(root)
 
 
 def local_scripts_map(root=None):
@@ -670,7 +635,7 @@ def _add_pr_and_q_overrides(base, anc, out):
 def _anchored_overrides(base, anchors):
     anc = anchors if anchors is not None else (load_anchors(base) or {})
     out = {_KNOBS_JSON: (anc.get("knobs_sha256", "NONE"), None)}
-    anc_local = anc.get("local_scripts") if "local_scripts" in anc else (anc.get("custom_scripts") or {})
+    anc_local = anc.get("local_scripts") or {}
     for rel in set(anc_local or ()) | set(local_scripts_map(base)):
         out[rel] = ((anc_local or {}).get(rel, "NONE"), None)
     raw_pf = anc.get("policy_files")
@@ -702,7 +667,7 @@ def _file_request(base, rel, rname, agent, prev_override=None, target_override=N
         "target_path": rel,
         "prev_sha256": prev_sha,
         "target_sha256": target_sha,
-        "target_content": (text or "")[:32000],
+        "target_content": text if (text is not None and len(text.encode("utf-8")) <= 262144) else "",
         "diff_summary": summary or ("(new or binary file %s)" % rel),
     }
 
@@ -780,24 +745,6 @@ def _post_auto_sync(url, payload, out_path):
                                 payload["target_path"], url, out_path)
 
 
-def _reconcile_requests(url, rname, reqs, out_path, *, allow_offline=False):
-    resp, err = _approver_json(url, "/requests/reconcile", {"repo": rname, "items": reqs}, timeout=3.0)
-    if err and err.startswith("HTTP 404:"):
-        synced = False
-        for payload in reqs:
-            synced = _post_auto_sync(url, payload, out_path) or synced
-        return synced
-    if err or resp is None:
-        if not allow_offline:
-            print("  · %s (%s)" % (err, rname), file=sys.stderr)
-        return False
-    synced = False
-    for item in resp.get("results") or ():
-        if isinstance(item, dict):
-            synced = _apply_sync_response(item, item.get("target_path", ""), url, out_path) or synced
-    return synced
-
-
 def _http_err_detail(exc):
     try:
         raw = exc.read().decode("utf-8", errors="replace")
@@ -807,7 +754,7 @@ def _http_err_detail(exc):
         return str(exc.reason or exc)
 
 
-def _auto_sync_for_probs(base, anchors, probs, *, reconcile=False):
+def _auto_sync_for_probs(base, anchors, probs):
     if not _has_git(base):
         return False
     if not (anchors.get("approver_pub") or "").strip():
@@ -823,9 +770,6 @@ def _auto_sync_for_probs(base, anchors, probs, *, reconcile=False):
     reqs = build_requests(targets, root=base, repo_name=rname, anchors=head_anc or anchors)
     url = (os.environ.get(APPROVER_URL_ENV) or DEFAULT_APPROVER_URL).rstrip("/")
     out_path = os.environ.get(RECEIPT_ENV) or _default_receipt_path(base)
-    has_broken = any(getattr(p, "code", "") in ("approval.anchors_broken", "trust.suite_downgrade") for p in probs)
-    if reconcile and not has_broken:
-        return _reconcile_requests(url, rname, reqs, out_path)
     synced = False
     for payload in reqs:
         synced = _post_auto_sync(url, payload, out_path) or synced
@@ -847,7 +791,7 @@ def current_tree_sha(root=None, zdir=None, verified=False):
     return data.get("tree_sha256") or trust_core.compute_tree_sha(data.get("files") or {})
 
 
-def _pyc_problem(zdir, dirpath, fname, rel):
+def _pyc_problem(dirpath, fname, rel):
     if os.path.basename(dirpath) != "__pycache__":
         return M("seal.unlisted_file", file=rel)
     full = os.path.join(dirpath, fname)
@@ -858,7 +802,6 @@ def _pyc_problem(zdir, dirpath, fname, rel):
         return M("seal.file_tampered", file=rel)
     if len(hdr) >= 8 and (int.from_bytes(hdr[4:8], "little") & 3) == 1:
         return M("seal.file_tampered", file=rel)
-    _ = zdir
     return None
 
 
@@ -868,7 +811,7 @@ def _entry_unsafe_prob(root, zdir, dirpath, fname):
     if os.path.islink(full):
         return M("seal.unlisted_file", file=rel)
     if fname.endswith((".pyc", ".pyo")):
-        return _pyc_problem(zdir, dirpath, fname, rel)
+        return _pyc_problem(dirpath, fname, rel)
     return None
 
 
@@ -1175,10 +1118,22 @@ def _run_anchor_gate(root, receipt, auto_sync, eval_fn):
     return out
 
 
+def _file_stat_sig(path):
+    try:
+        st = os.stat(path)
+        return (st.st_mtime_ns, st.st_size)
+    except OSError:
+        return None
+
+
 def _anchor_memo_key(tag, root):
     base = root or gate.GATE_REPO
     r_env = tuple(sorted((k, v) for k, v in os.environ.items() if k.startswith(("REFLECT_", "EINFACHT_"))))
-    return f"{tag}|{os.path.abspath(base)}|{r_env!r}"
+    sigs = (
+        _file_stat_sig(os.path.join(base, ANCHORS_FILE)),
+        _file_stat_sig(os.path.join(base, ".git", _RECEIPT_FILE)),
+    )
+    return f"{tag}|{os.path.abspath(base)}|{r_env!r}|{sigs!r}"
 
 
 def check_knobs_anchor(root=None, receipt=None, now=None, *, auto_sync=False):
@@ -1187,7 +1142,7 @@ def check_knobs_anchor(root=None, receipt=None, now=None, *, auto_sync=False):
         rname, pub, revoked = ctx
         pq_pub = anchors.get("pq_pub")
         out = []
-        expected_local = anchors.get("local_scripts") if "local_scripts" in anchors else anchors.get("custom_scripts")
+        expected_local = anchors.get("local_scripts")
         if expected_local is not None:
             out += trust_core.eval_local_scripts(
                 expected_local, local_scripts_map(base), lock_core=bool(anchors.get("lock_core", False)),
@@ -1257,10 +1212,17 @@ def check_off_gates_anchor(off_list, root=None, receipt=None, now=None, *, auto_
 
 
 def _question_snapshot(text):
-    fields, _counts, body = doc.parse_question(text)
-    st = (fields.get("status") or "").strip().lower()
+    fmt, meta, _counts, body, err = doc.parse_question_record(text)
+    if fmt == "json":
+        if err:
+            return trust_core.question_snapshot(text, None, None, body)
+        raw_st = meta.get("status")
+        st = raw_st.strip().lower() if isinstance(raw_st, str) else ""
+        st_word = st.split()[0] if st else ""
+        return trust_core.question_snapshot(text, st_word or None, meta.get("settling"), body=body)
+    st = (meta.get("status") or "").strip().lower()
     st_word = st.split()[0] if st else ""
-    return trust_core.question_snapshot(text, st_word or None, fields.get("settling"), body=body)
+    return trust_core.question_snapshot(text, st_word or None, meta.get("settling"), body=body)
 
 
 def check_questions_against_anchor(files, root=None, receipt=None, qdir=None, *, auto_sync=False):
@@ -1323,10 +1285,14 @@ def _build_anchors(root, pub_b64=None, pq_pub=None, *,
         "upstream_workflow": upstream_workflow or (def_wf if not upstream_repo or upstream_repo == def_repo else None),
         "upstream_ref": upstream_ref or (def_ref if not upstream_repo or upstream_repo == def_repo else None),
     })
+    pub = pub_b64 if pub_b64 is not None else load_system_pub("signing_pub.pem")
+    if not (isinstance(pub, str) and pub.strip()):
+        sys_pub = os.path.join(default_system_pub_dir(), "signing_pub.pem")
+        raise RuntimeError(f"missing approver public key: install signing_pub.pem at {sys_pub} or pass --pub <path>")
     out = {
         "schema": trust_core.ANCHOR_SCHEMA,
         "repo": repo_id(root),
-        "approver_pub": pub_b64 if pub_b64 is not None else pinned_approver_pub(),
+        "approver_pub": pub,
         "upstream_repo": up_repo,
         "upstream_workflow": up_wf,
         "upstream_ref": up_ref,
@@ -1345,7 +1311,7 @@ def _build_anchors(root, pub_b64=None, pq_pub=None, *,
         },
         "questions": q_map,
     }
-    pq = pinned_pq_pub() if pq_pub is None else (pq_pub or None)
+    pq = load_system_pub("pq_signing_pub.pem") if pq_pub is None else (pq_pub or None)
     if pq:
         out["pq_pub"] = pq
     return out
@@ -1418,7 +1384,7 @@ def _upgrade_target_contract(dst_anc, seal_d, src, *, target_workflow=None, targ
     })
 
 
-def _check_upgrade_lock(dst_anc, seal_d, src_z, *, dst=None, src=None, receipt=None,
+def _check_upgrade_lock(dst_anc, seal_d, src_z, *, dst=None, src=None,
                         verify_attest_fn=None, target_workflow=None, target_ref=None):
     old_seq = trust_core.safe_int(dst_anc.get("suite_seq"), 0)
     new_seq = trust_core.safe_int(seal_d.get("suite_seq"), 0)
@@ -1436,7 +1402,7 @@ def _check_upgrade_lock(dst_anc, seal_d, src_z, *, dst=None, src=None, receipt=N
         return None, up_meta
     if switched:
         sw_probs = verify_suite_switch(
-            dst_anc, seal_d, root=dst, receipt=receipt,
+            dst_anc, seal_d, root=dst,
             target_upstream_workflow=t_wf, target_upstream_ref=t_ref,
         )
         if sw_probs:
@@ -1453,7 +1419,7 @@ def _check_upgrade_lock(dst_anc, seal_d, src_z, *, dst=None, src=None, receipt=N
     return None, up_meta
 
 
-def _validate_upgrade_source(src, dst_anc, *, dst=None, receipt=None,
+def _validate_upgrade_source(src, dst_anc, *, dst=None,
                              verify_attest_fn=None, target_workflow=None, target_ref=None):
     src_z = os.path.join(src, "zreflect")
     _zd, seal_d, probs = load_verified_seal(src, src_z)
@@ -1463,7 +1429,7 @@ def _validate_upgrade_source(src, dst_anc, *, dst=None, receipt=None,
     up_meta = (t_repo, t_wf, t_ref, False)
     if dst_anc:
         lock_err, up_meta = _check_upgrade_lock(
-            dst_anc, seal_d, src_z, dst=dst, src=src, receipt=receipt,
+            dst_anc, seal_d, src_z, dst=dst, src=src,
             verify_attest_fn=verify_attest_fn, target_workflow=target_workflow, target_ref=target_ref,
         )
         if lock_err:
@@ -2186,7 +2152,7 @@ def _selftest_reseal_approval():
             return False
         os.remove(os.path.join(rt, "zreflect", "new_unsealed.py"))
         write_anchors(rt, {
-            "schema": 2, "repo": _TEST_ORG, "approver_pub": pinned_approver_pub(), "lock_core": True,
+            "schema": 2, "repo": _TEST_ORG, "approver_pub": "PUB", "lock_core": True,
             "revoked_ids": [], "suite_seq": 1, "suite_tree_sha256": "0" * 64,
             "knobs_sha256": "NONE", "questions_dir": "questions", "local_scripts": {},
             "off_gates": [], "principles": {}, "questions": {},
@@ -2229,7 +2195,7 @@ def _selftest_no_http_on_verify():
             fh.write("x = 1\n")
         reseal(["zreflect/a.py"], force_all=True, root=rt, zdir=os.path.join(rt, "zreflect"))
         write_anchors(rt, {
-            "schema": 2, "repo": _TEST_ORG, "approver_pub": pinned_approver_pub(), "lock_core": True,
+            "schema": 2, "repo": _TEST_ORG, "approver_pub": "PUB", "lock_core": True,
             "revoked_ids": [], "suite_seq": 1, "suite_tree_sha256": "0" * 64,
             "knobs_sha256": "NONE", "questions_dir": "questions", "local_scripts": {},
             "off_gates": [], "principles": {}, "questions": {},
@@ -2296,7 +2262,7 @@ def _selftest_worktree_and_baseline():
         subprocess.run(["git", "-C", rt, "config", "user.email", "t@e.com"], check=True, env=genv)
         subprocess.run(["git", "-C", rt, "config", "user.name", "t"], check=True, env=genv)
         with open(os.path.join(rt, _KNOBS_JSON), "w", encoding="utf-8") as fh:
-            fh.write('{"REFLECT_OFF_GATES": "check_ab.py"}\n')
+            fh.write('{"REFLECT_OFF_GATES": "doctor.py"}\n')
         subprocess.run(["git", "-C", rt, "add", _KNOBS_JSON], check=True, env=genv)
         subprocess.run(["git", "-C", rt, "commit", "-qm", "init"], check=True, env=genv)
         wt = os.path.join(rt, ".wt-tmp")
@@ -2307,7 +2273,7 @@ def _selftest_worktree_and_baseline():
         finally:
             subprocess.run(["git", "-C", rt, "worktree", "remove", "--force", wt], check=False, env=genv)
         anc = {
-            "schema": 2, "repo": _TEST_ORG, "approver_pub": pinned_approver_pub(), "lock_core": True,
+            "schema": 2, "repo": _TEST_ORG, "approver_pub": "PUB", "lock_core": True,
             "revoked_ids": [], "suite_seq": 1, "suite_tree_sha256": "0" * 64,
             "knobs_sha256": "anchored_prev_sha", "questions_dir": "questions", "local_scripts": {},
             "off_gates": [], "principles": {}, "questions": {},
@@ -2319,7 +2285,9 @@ def _selftest_worktree_and_baseline():
 def _selftest_runtime_ignores_oidc_bundle():
     try:
         from cryptography.hazmat.primitives import serialization  # noqa: PLC0415
-        from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey  # noqa: PLC0415
+        from cryptography.hazmat.primitives.asymmetric.ed25519 import (
+            Ed25519PrivateKey,  # noqa: PLC0415
+        )
     except ImportError:
         return True
     genv = _clean_git_env()
@@ -2374,7 +2342,9 @@ def _selftest_runtime_ignores_oidc_bundle():
 def _selftest_happy_upgrade():
     try:
         from cryptography.hazmat.primitives import serialization  # noqa: PLC0415
-        from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey  # noqa: PLC0415
+        from cryptography.hazmat.primitives.asymmetric.ed25519 import (
+            Ed25519PrivateKey,  # noqa: PLC0415
+        )
     except ImportError:
         return True
     genv = _clean_git_env()
@@ -2451,10 +2421,11 @@ def _selftest_cli_flows():
         open(os.path.join(sub, _KNOBS_JSON), "w", encoding="utf-8").write('{"REFLECT_LOCAL_DIR": "cfg-local"}\n')
         saved_ldir = os.environ.pop("REFLECT_LOCAL_DIR", None)
         try:
+            default_ldir = local_dir_name(None)
             if local_dir_name(sub) != "cfg-local":
                 return False
             os.environ["REFLECT_LOCAL_DIR"] = "env-local"
-            if local_dir_name(sub) != "env-local":
+            if local_dir_name(sub) != "cfg-local" or local_dir_name(None) != default_ldir:
                 return False
         finally:
             if saved_ldir is None:
@@ -2600,7 +2571,9 @@ def _selftest_keygen_and_atomic_upgrade():
         if not (os.path.isfile(priv_p) and os.path.isfile(pub_p) and len(base64.b64decode(pub_b64)) == 32):
             return False
         from cryptography.hazmat.primitives import serialization  # noqa: PLC0415
-        from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey  # noqa: PLC0415
+        from cryptography.hazmat.primitives.asymmetric.ed25519 import (
+            Ed25519PrivateKey,  # noqa: PLC0415
+        )
         priv = serialization.load_pem_private_key(open(priv_p, "rb").read(), password=None)
         if not isinstance(priv, Ed25519PrivateKey):
             return False
@@ -2687,35 +2660,29 @@ def _selftest_hybrid_anchor_checks(rt, priv, pq_priv, other_pq_priv):
     return unavail
 
 
-def _selftest_pq_env_and_upgrade(rt, priv, pq_priv, pub_pem, pq_pub_pem, pq_pub_p):
-    env_rt = os.path.join(rt, "env_repo")
-    os.makedirs(env_rt)
-    old_env = os.environ.get(APPROVER_PQ_PUB_ENV)
+def _selftest_pq_init_and_upgrade(rt, pub_pem, pq_pub_pem):
+    init_rt = os.path.join(rt, "init_repo")
+    os.makedirs(init_rt)
+    if init_anchors(root=init_rt, pub_b64=pub_pem, pq_pub=pq_pub_pem) != 0:
+        return False
+    if (load_anchors(init_rt) or {}).get("pq_pub") != pq_pub_pem:
+        return False
+    plain_rt = os.path.join(rt, "plain_sync")
+    os.makedirs(os.path.join(plain_rt, "zreflect"))
+    with open(os.path.join(plain_rt, "zreflect", "a.py"), "w", encoding="utf-8") as fh:
+        fh.write("x = 1\n")
+    reseal(["zreflect/a.py"], force_all=True, root=plain_rt, zdir=os.path.join(plain_rt, "zreflect"))
+    write_anchors(plain_rt, {"schema": 2, "repo": _TEST_ORG, "approver_pub": pub_pem, "lock_core": False,
+                             "revoked_ids": [], "suite_seq": 1, "knobs_sha256": "NONE",
+                             "questions_dir": "questions", "local_scripts": {}, "off_gates": [],
+                             "principles": {}, "questions": {}})
+    old_repo = gate.GATE_REPO
     try:
-        os.environ[APPROVER_PQ_PUB_ENV] = pq_pub_p
-        if init_anchors(root=env_rt, pub_b64=pub_pem) != 0 or (load_anchors(env_rt) or {}).get("pq_pub") != pq_pub_pem:
+        gate.GATE_REPO = plain_rt
+        if _sync_settled(plain_rt, fetcher=lambda _u, _r: []) != 0 or "pq_pub" in (load_anchors(plain_rt) or {}):
             return False
-        plain_rt = os.path.join(rt, "plain_sync")
-        os.makedirs(os.path.join(plain_rt, "zreflect"))
-        with open(os.path.join(plain_rt, "zreflect", "a.py"), "w", encoding="utf-8") as fh:
-            fh.write("x = 1\n")
-        reseal(["zreflect/a.py"], force_all=True, root=plain_rt, zdir=os.path.join(plain_rt, "zreflect"))
-        write_anchors(plain_rt, {"schema": 2, "repo": _TEST_ORG, "approver_pub": pub_pem, "lock_core": False,
-                                 "revoked_ids": [], "suite_seq": 1, "knobs_sha256": "NONE",
-                                 "questions_dir": "questions", "local_scripts": {}, "off_gates": [],
-                                 "principles": {}, "questions": {}})
-        old_repo = gate.GATE_REPO
-        try:
-            gate.GATE_REPO = plain_rt
-            if _sync_settled(plain_rt, fetcher=lambda _u, _r: []) != 0 or "pq_pub" in (load_anchors(plain_rt) or {}):
-                return False
-        finally:
-            gate.GATE_REPO = old_repo
     finally:
-        if old_env is None:
-            os.environ.pop(APPROVER_PQ_PUB_ENV, None)
-        else:
-            os.environ[APPROVER_PQ_PUB_ENV] = old_env
+        gate.GATE_REPO = old_repo
     return _selftest_hybrid_suite_upgrade(rt, pub_pem, pq_pub_pem)
 
 
@@ -2730,7 +2697,7 @@ def _selftest_hybrid_suite_upgrade(rt, pub_pem, pq_pub_pem):
     _write_stub_oidc_bundle(os.path.join(src, "zreflect"))
     os.makedirs(os.path.join(dst, "zreflect"))
     with open(os.path.join(dst, _KNOBS_JSON), "w", encoding="utf-8") as fh:
-        fh.write('{"REFLECT_MEASURE_MODULE": "measure_example"}\n')
+        fh.write('{"REFLECT_PARALLEL": false, "REFLECT_MEASURE_MODULE": "measure_example"}\n')
     k_sha = _sha256_norm_file(os.path.join(dst, _KNOBS_JSON)) or "NONE"
     write_anchors(dst, {"schema": 2, "repo": _TEST_CONSUMER, "approver_pub": pub_pem, "pq_pub": pq_pub_pem,
                         "upstream_repo": trust_core.TRUSTED_UPSTREAM_REPO,
@@ -2753,7 +2720,12 @@ def _selftest_hybrid_suite_upgrade(rt, pub_pem, pq_pub_pem):
 def _selftest_multi_alg_and_pq():
     try:
         from cryptography.hazmat.primitives import hashes, serialization  # noqa: PLC0415
-        from cryptography.hazmat.primitives.asymmetric import ec, ed448, ed25519, rsa  # noqa: PLC0415
+        from cryptography.hazmat.primitives.asymmetric import (  # noqa: PLC0415
+            ec,
+            ed448,
+            ed25519,
+            rsa,
+        )
     except ImportError:
         return False
     mldsa_mod = _mldsa_mod()
@@ -2774,7 +2746,7 @@ def _selftest_multi_alg_and_pq():
         repo_rt = os.path.join(rt, "repo")
         os.makedirs(repo_rt)
         with open(os.path.join(repo_rt, _KNOBS_JSON), "w", encoding="utf-8") as fh:
-            fh.write("{}\n")
+            fh.write('{"REFLECT_PARALLEL": false}\n')
         write_anchors(repo_rt, {
             "schema": 2, "repo": _TEST_ORG, "approver_pub": pub_pem, "pq_pub": pq_pub_pem,
             "lock_core": False, "revoked_ids": [], "suite_seq": 1, "knobs_sha256": "NONE",
@@ -2782,13 +2754,15 @@ def _selftest_multi_alg_and_pq():
         })
         other_pq = mldsa_mod.MLDSA65PrivateKey.generate()
         return (_selftest_hybrid_anchor_checks(repo_rt, priv, pq_priv, other_pq)
-                and _selftest_pq_env_and_upgrade(rt, priv, pq_priv, pub_pem, pq_pub_pem, pq_pub_p))
+                and _selftest_pq_init_and_upgrade(rt, pub_pem, pq_pub_pem))
 
 
 def _selftest_split_local_and_upstream_anchors():
     try:
         from cryptography.hazmat.primitives import serialization  # noqa: PLC0415
-        from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey  # noqa: PLC0415
+        from cryptography.hazmat.primitives.asymmetric.ed25519 import (
+            Ed25519PrivateKey,  # noqa: PLC0415
+        )
     except ImportError:
         return True
     local_pub = Ed25519PrivateKey.generate().public_key().public_bytes(
@@ -2807,7 +2781,7 @@ def _selftest_split_local_and_upstream_anchors():
         _write_stub_oidc_bundle(os.path.join(src, "zreflect"), repo="fork/einfacht")
         os.makedirs(os.path.join(dst, "zreflect"))
         with open(os.path.join(dst, _KNOBS_JSON), "w", encoding="utf-8") as fh:
-            fh.write('{"REFLECT_MEASURE_MODULE": "measure_example"}\n')
+            fh.write('{"REFLECT_PARALLEL": false, "REFLECT_MEASURE_MODULE": "measure_example"}\n')
         k_sha = _sha256_norm_file(os.path.join(dst, _KNOBS_JSON)) or "NONE"
         write_anchors(dst, {
             "schema": 2, "repo": _TEST_CONSUMER, "approver_pub": local_pub,
@@ -2834,7 +2808,9 @@ def _selftest_split_local_and_upstream_anchors():
 def _selftest_signed_key_rotation():
     try:
         from cryptography.hazmat.primitives import serialization  # noqa: PLC0415
-        from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey  # noqa: PLC0415
+        from cryptography.hazmat.primitives.asymmetric.ed25519 import (
+            Ed25519PrivateKey,  # noqa: PLC0415
+        )
     except ImportError:
         return True
     old_priv, new_priv = Ed25519PrivateKey.generate(), Ed25519PrivateKey.generate()
@@ -2908,7 +2884,7 @@ def _selftest_pr_base_verification():
         if err or not tree:
             return False
         base_anc = {
-            "schema": 2, "repo": _TEST_ORG, "approver_pub": PINNED_APPROVER_PUB,
+            "schema": 2, "repo": _TEST_ORG, "approver_pub": "PUB",
             "upstream_repo": trust_core.TRUSTED_UPSTREAM_REPO,
             "upstream_workflow": trust_core.DEFAULT_UPSTREAM_WORKFLOW,
             "upstream_ref": trust_core.DEFAULT_UPSTREAM_REF,
@@ -2941,7 +2917,9 @@ def _selftest_pr_base_verification():
 def _selftest_suite_switch_and_downgrade():
     try:
         from cryptography.hazmat.primitives import serialization  # noqa: PLC0415
-        from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey  # noqa: PLC0415
+        from cryptography.hazmat.primitives.asymmetric.ed25519 import (
+            Ed25519PrivateKey,  # noqa: PLC0415
+        )
     except ImportError:
         return True
     loc_priv = Ed25519PrivateKey.generate()
@@ -2964,7 +2942,7 @@ def _selftest_suite_switch_and_downgrade():
         subprocess.run(["git", "-C", dst, "config", "user.name", "t"], check=True, env=genv)
         os.makedirs(os.path.join(dst, "zreflect"))
         with open(os.path.join(dst, _KNOBS_JSON), "w", encoding="utf-8") as fh:
-            fh.write('{"REFLECT_NO_PRINCIPLES": "1", "REFLECT_MEASURE_MODULE": "measure_example"}\n')
+            fh.write('{"REFLECT_PARALLEL": false, "REFLECT_NO_PRINCIPLES": "1", "REFLECT_MEASURE_MODULE": "measure_example"}\n')
         k_sha = _sha256_norm_file(os.path.join(dst, _KNOBS_JSON)) or "NONE"
         anc19 = {
             "schema": 2, "repo": _TEST_CONSUMER, "approver_pub": loc_pub,
@@ -3115,7 +3093,9 @@ def _step_three_distro_switch(dst, src, loc_priv, t_repo, t_wf, t_ref, t_seq, t_
 def _selftest_three_distro_switch_roundtrip():
     try:
         from cryptography.hazmat.primitives import serialization  # noqa: PLC0415
-        from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey  # noqa: PLC0415
+        from cryptography.hazmat.primitives.asymmetric.ed25519 import (
+            Ed25519PrivateKey,  # noqa: PLC0415
+        )
     except ImportError:
         return True
     loc_k = Ed25519PrivateKey.generate()
@@ -3132,7 +3112,7 @@ def _selftest_three_distro_switch_roundtrip():
                         ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
         shutil.copy2(os.path.join(src_off, _RUFF_TOML), os.path.join(dst, _RUFF_TOML))
         with open(os.path.join(dst, _KNOBS_JSON), "w", encoding="utf-8") as fh:
-            fh.write('{"REFLECT_NO_PRINCIPLES": "1", "REFLECT_MEASURE_MODULE": "measure_example", "REFLECT_OFF_GATES": "check_legacy.py"}\n')
+            fh.write('{"REFLECT_PARALLEL": false, "REFLECT_NO_PRINCIPLES": "1", "REFLECT_MEASURE_MODULE": "measure_example", "REFLECT_OFF_GATES": "check_legacy.py"}\n')
         subprocess.run(["git", "init", "-q", dst], check=True, env=genv)
         subprocess.run(["git", "-C", dst, "config", "user.email", "t@e.com"], check=True, env=genv)
         subprocess.run(["git", "-C", dst, "config", "user.name", "t"], check=True, env=genv)
@@ -3222,7 +3202,9 @@ def _selftest_receipt_gc():
         from unittest.mock import patch  # noqa: PLC0415
 
         from cryptography.hazmat.primitives import serialization  # noqa: PLC0415
-        from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey  # noqa: PLC0415
+        from cryptography.hazmat.primitives.asymmetric.ed25519 import (
+            Ed25519PrivateKey,  # noqa: PLC0415
+        )
     except ImportError:
         return True
     old_k, new_k = Ed25519PrivateKey.generate(), Ed25519PrivateKey.generate()
@@ -3299,7 +3281,9 @@ def _selftest_receipt_gc():
 def _selftest_split_baseline_convergence():
     try:
         from cryptography.hazmat.primitives import serialization  # noqa: PLC0415
-        from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey  # noqa: PLC0415
+        from cryptography.hazmat.primitives.asymmetric.ed25519 import (
+            Ed25519PrivateKey,  # noqa: PLC0415
+        )
     except ImportError:
         return True
     priv = Ed25519PrivateKey.generate()
@@ -3372,8 +3356,6 @@ def _selftest_split_baseline_convergence():
 def _selftest_windows_system_pub_paths():
     old_name = os.name
     old_prog = os.environ.get("PROGRAMDATA")
-    old_pub = os.environ.get(APPROVER_PUB_ENV)
-    old_pq = os.environ.get(APPROVER_PQ_PUB_ENV)
     try:
         os.name = "posix"
         if default_system_pub_dir() != "/etc/einfacht-approver":
@@ -3384,6 +3366,15 @@ def _selftest_windows_system_pub_paths():
             sys_dir = default_system_pub_dir()
             if "einfacht-approver" not in sys_dir or not sys_dir.startswith(td):
                 return False
+            if load_system_pub("signing_pub.pem") is not None or load_system_pub("pq_signing_pub.pem") is not None:
+                return False
+            missing_rt = os.path.join(td, "missing_repo")
+            os.makedirs(missing_rt)
+            try:
+                init_anchors(root=missing_rt)
+                return False
+            except RuntimeError:
+                pass
             os.makedirs(sys_dir, exist_ok=True)
             pub_pem = "-----BEGIN PUBLIC KEY-----\nWINPUB\n-----END PUBLIC KEY-----\n"
             pq_pem = "-----BEGIN PUBLIC KEY-----\nWINPQPUB\n-----END PUBLIC KEY-----\n"
@@ -3391,20 +3382,20 @@ def _selftest_windows_system_pub_paths():
                 fh.write(pub_pem)
             with open(os.path.join(sys_dir, "pq_signing_pub.pem"), "w", encoding="utf-8") as fh:
                 fh.write(pq_pem)
-            os.environ.pop(APPROVER_PUB_ENV, None)
-            os.environ.pop(APPROVER_PQ_PUB_ENV, None)
-            if pinned_approver_pub() != pub_pem or pinned_pq_pub() != pq_pem:
+            if load_system_pub("signing_pub.pem") != pub_pem or load_system_pub("pq_signing_pub.pem") != pq_pem:
                 return False
-            override = "-----BEGIN PUBLIC KEY-----\nENVPUB\n-----END PUBLIC KEY-----\n"
-            os.environ[APPROVER_PUB_ENV] = override
-            return pinned_approver_pub() == override
+            ok_rt = os.path.join(td, "ok_repo")
+            os.makedirs(ok_rt)
+            if init_anchors(root=ok_rt) != 0:
+                return False
+            anc = load_anchors(ok_rt) or {}
+            return anc.get("approver_pub") == pub_pem and anc.get("pq_pub") == pq_pem
     finally:
         os.name = old_name
-        for k, v in (("PROGRAMDATA", old_prog), (APPROVER_PUB_ENV, old_pub), (APPROVER_PQ_PUB_ENV, old_pq)):
-            if v is None:
-                os.environ.pop(k, None)
-            else:
-                os.environ[k] = v
+        if old_prog is None:
+            os.environ.pop("PROGRAMDATA", None)
+        else:
+            os.environ["PROGRAMDATA"] = old_prog
 
 
 def _init_reconcile_repo(rt, genv):
@@ -3432,25 +3423,16 @@ def _selftest_submit_reconcile():
         calls: list[tuple[str, dict | None]] = []
         orig_json = globals()["_approver_json"]
 
-        def _mock_404(_u, path, payload=None, *, timeout=3.0):
+        def _mock_post(_u, path, payload=None, *, timeout=3.0):
             calls.append((path, payload))
-            if path == "/requests/reconcile":
-                return None, "HTTP 404: not_found"
-            return {"id": "req-fb", "status": "pending", "action": (payload or {}).get("action", "")}, None
-
-        def _mock_rec(_u, path, payload=None, *, timeout=3.0):
-            calls.append((path, payload))
-            if path == "/requests/reconcile" and isinstance(payload, dict):
-                return {"results": [{"id": "req-1", "status": "pending", **it} for it in payload.get("items", [])]}, None
-            return {}, None
+            return {"id": "req-1", "status": "pending", "action": (payload or {}).get("action", "")}, None
 
         old_repo = gate.GATE_REPO
         try:
             gate.GATE_REPO = rt
-            globals()["_approver_json"] = _mock_rec
-            if _cmd_submit([]) != 0 or calls != [("/requests/reconcile", {"repo": _TEST_ORG, "items": []})]:
+            globals()["_approver_json"] = _mock_post
+            if _cmd_submit([]) != 0 or calls:
                 return False
-            calls.clear()
             write_anchors(rt, {"schema": 2, "repo": "other/repo", "approver_pub": "PUB", "lock_core": True})
             if _cmd_submit([]) == 0 or calls:
                 return False
@@ -3458,15 +3440,96 @@ def _selftest_submit_reconcile():
                 "schema": 2, "repo": _TEST_ORG, "approver_pub": "PUB", "lock_core": True,
                 "revoked_ids": [], "suite_seq": 1, "suite_tree_sha256": "0" * 64,
                 "knobs_sha256": "NONE", "questions_dir": "questions", "local_scripts": {},
-                "off_gates": ["check_ab.py"], "principles": {}, "questions": {},
+                "off_gates": ["doctor.py"], "principles": {}, "questions": {},
             })
-            if _cmd_submit([]) != 1 or not calls or calls[0][0] != "/requests/reconcile" or not (calls[0][1] or {}).get("items"):
-                return False
-            calls.clear()
-            globals()["_approver_json"] = _mock_404
-            return _cmd_submit([]) == 1 and [c[0] for c in calls] == ["/requests/reconcile", "/requests", "/requests"]
+            return _cmd_submit([]) == 1 and [c[0] for c in calls] == ["/requests", "/requests"]
         finally:
             globals()["_approver_json"] = orig_json
+            gate.GATE_REPO = old_repo
+
+
+def _init_auto_test_repo(rt, pub_pem, genv):
+    _init_reconcile_repo(rt, genv)
+    write_anchors(rt, {
+        "schema": 2, "repo": _TEST_ORG, "approver_pub": pub_pem, "lock_core": True,
+        "revoked_ids": [], "suite_seq": 1,
+        "suite_tree_sha256": (load_seal(seal_path(os.path.join(rt, "zreflect")))[0] or {})["tree_sha256"],
+        "knobs_sha256": "NONE", "questions_dir": "questions", "local_scripts": {},
+        "off_gates": [], "principles": {}, "questions": {},
+    })
+    subprocess.run(["git", "-C", rt, "add", ANCHORS_FILE], check=True, env=genv)
+    subprocess.run(["git", "-C", rt, "commit", "-qm", "pub"], check=True, env=genv)
+    with open(os.path.join(rt, _KNOBS_JSON), "w", encoding="utf-8") as fh:
+        fh.write('{"REFLECT_READMES": "README.md"}\n')
+    return _sha256_norm_file(os.path.join(rt, _KNOBS_JSON))
+
+
+def _auto_sigint_and_timeout_ok(rt):
+    if _main_cli(["--auto", "30"]) != 2 or _main_cli(["--auto=abc"]) != 2 or _main_cli(["--auto", "--submit"]) != 2:
+        return False
+    sig_hit = {"done": False}
+    orig_sync = globals()["_sync_settled"]
+
+    def _sig_sync(root, *, fetcher=None):
+        if threading.current_thread() is threading.main_thread():
+            signal.raise_signal(signal.SIGINT)
+        sig_hit["done"] = True
+        return 0
+
+    globals()["_sync_settled"] = _sig_sync
+    try:
+        if _sync_settled_uninterrupted(rt) != 0 or not sig_hit["done"]:
+            return False
+    finally:
+        globals()["_sync_settled"] = orig_sync
+    globals()["_approver_json"] = lambda _u, _p, _pl=None, **_kw: ({"repo": _TEST_ORG, "receipts": [], "pending_count": 1}, None)
+    ticks = iter([0.0, 0.0, 121.0])
+    return _wait_pending_clear(DEFAULT_APPROVER_URL, _TEST_ORG, 120, mono_fn=lambda: next(ticks, 121.0)) == 1
+
+
+def _make_auto_mock_flow(rec_ok, poll_n):
+    def _mock_flow(_u, path, payload=None, **_kw):
+        if path == "/requests":
+            return {"id": "req-1", "status": "pending", "action": (payload or {}).get("action", "")}, None
+        if path.startswith("/receipts"):
+            poll_n["n"] += 1
+            return {"repo": _TEST_ORG, "receipts": [] if poll_n["n"] < 2 else [rec_ok],
+                    "pending_count": 1 if poll_n["n"] < 2 else 0}, None
+        return {}, None
+    return _mock_flow
+
+
+def _selftest_auto_mode():
+    try:
+        from cryptography.hazmat.primitives import serialization  # noqa: PLC0415
+        from cryptography.hazmat.primitives.asymmetric.ed25519 import (
+            Ed25519PrivateKey,  # noqa: PLC0415
+        )
+    except ImportError:
+        return True
+    priv = Ed25519PrivateKey.generate()
+    pub_pem = priv.public_key().public_bytes(serialization.Encoding.PEM, serialization.PublicFormat.SubjectPublicKeyInfo).decode("ascii")
+    with tempfile.TemporaryDirectory() as rt:
+        ksha = _init_auto_test_repo(rt, pub_pem, _clean_git_env())
+        rec_ok = _selftest_gc_sign(priv, {
+            "id": "r-auto-1", "repo": _TEST_ORG, "action": _GATE_OFF, "target_path": _KNOBS_JSON,
+            "prev_sha256": "NONE", "target_sha256": ksha, "expires_at": _EXP_FUTURE,
+        })
+        poll_n = {"n": 0}
+        orig_json, orig_sleep, old_repo = globals()["_approver_json"], time.sleep, gate.GATE_REPO
+        try:
+            gate.GATE_REPO = rt
+            time.sleep = lambda _s: None
+            globals()["_approver_json"] = lambda _u, _p, _pl=None, **_kw: ({"repo": _TEST_ORG, "receipts": []}, None)
+            if _main_cli(["--auto"]) != 2:
+                return False
+            globals()["_approver_json"] = _make_auto_mock_flow(rec_ok, poll_n)
+            if _main_cli(["--auto", "180"]) != 0 or poll_n["n"] != 3 or (load_anchors(rt) or {}).get("knobs_sha256") != ksha:
+                return False
+            return _auto_sigint_and_timeout_ok(rt)
+        finally:
+            globals()["_approver_json"] = orig_json
+            time.sleep = orig_sleep
             gate.GATE_REPO = old_repo
 
 
@@ -3493,7 +3556,7 @@ def _selftest_v1_sig19_bridge():
             fh.write("{}\n")
         inv_sha = _sha256_norm_file(inv_p) or ""
         with open(os.path.join(dst, _KNOBS_JSON), "w", encoding="utf-8") as fh:
-            fh.write('{"REFLECT_NO_PRINCIPLES": "1", "REFLECT_MEASURE_MODULE": "measure_example", "REFLECT_OFF_GATES": "check_right.py"}\n')
+            fh.write('{"REFLECT_PARALLEL": false, "REFLECT_NO_PRINCIPLES": "1", "REFLECT_MEASURE_MODULE": "measure_example", "REFLECT_OFF_GATES": "doctor.py"}\n')
         subprocess.run(["git", "init", "-q", dst], check=True, env=genv)
         subprocess.run(["git", "-C", dst, "config", "user.email", "t@e.com"], check=True, env=genv)
         subprocess.run(["git", "-C", dst, "config", "user.name", "t"], check=True, env=genv)
@@ -3501,7 +3564,7 @@ def _selftest_v1_sig19_bridge():
             "schema": 2, "repo": _TEST_CONSUMER, "approver_pub": "PUB", "lock_core": True, "revoked_ids": [],
             "suite_seq": 19, "suite_tree_sha256": "0" * 64, "knobs_sha256": _sha256_norm_file(os.path.join(dst, _KNOBS_JSON)),
             "questions_dir": "questions", "local_scripts": {}, "policy_files": {"invariants.json": inv_sha},
-            "off_gates": ["check_right.py"], "principles": {"no_principles": True, "principles_md_sha256": ""}, "questions": {},
+            "off_gates": ["doctor.py"], "principles": {"no_principles": True, "principles_md_sha256": ""}, "questions": {},
         })
         subprocess.run(["git", "-C", dst, "add", "-A"], check=True, env=genv)
         subprocess.run(["git", "-C", dst, "commit", "-qm", "init-sig19"], check=True, env=genv)
@@ -3586,6 +3649,7 @@ def _cases():
         ("★ trust.submit_reconcile_and_fallback", _selftest_submit_reconcile),
         ("★ trust.v1_sig19_upgrade_bridge", _selftest_v1_sig19_bridge),
         ("★ trust.suite_security_hardening", _selftest_suite_security_hardening),
+        ("★ trust.auto_wait_and_sync", _selftest_auto_mode),
         ("trust.question_shared_evaluation", _selftest_question_evaluation_shared),
     ]
 
@@ -3647,13 +3711,91 @@ def pull_receipts(root=None, *, fetcher=None):
     return len(recs), rname, out_path
 
 
-def _reconcile_clean_repo(base):
-    anc = load_anchors(base) or {}
-    if not (_has_git(base) and (anc.get("approver_pub") or "").strip()):
-        return
+def _parse_auto_wait(argv):
+    """Parse standalone `--auto` / `--auto <sec>` / `--auto=<sec>` (default and minimum `120`s)."""
+    if len(argv) == 1 and argv[0] == "--auto":
+        return AUTO_MIN_WAIT_SEC, None
+    if len(argv) == 1 and argv[0].startswith("--auto="):
+        raw = argv[0].split("=", 1)[1]
+    elif len(argv) == 2 and argv[0] == "--auto" and (not argv[1].startswith("-") or argv[1][1:].isdigit()):
+        raw = argv[1]
+    else:
+        return None, M("trust.unknown_command")
+    if not raw or not (raw.isascii() and raw.isdigit()):
+        return None, M("approval.auto_bad_timeout", value=raw, min_sec=AUTO_MIN_WAIT_SEC)
+    sec = int(raw)
+    if sec < AUTO_MIN_WAIT_SEC:
+        return None, M("approval.auto_bad_timeout", value=raw, min_sec=AUTO_MIN_WAIT_SEC)
+    return sec, None
+
+
+def _sync_settled_uninterrupted(root, *, fetcher=None):
+    """Run `_sync_settled` while deferring SIGINT/SIGTERM/SIGBREAK until writes finish."""
+    if threading.current_thread() is not threading.main_thread():
+        return _sync_settled(root, fetcher=fetcher)
+    caught = []
+    prev = {}
+    sigs = [signal.SIGINT] + [getattr(signal, n) for n in ("SIGTERM", "SIGBREAK") if hasattr(signal, n)]
+
+    def _defer(signum, frame):
+        caught.append((signum, frame))
+
+    for sig in sigs:
+        with contextlib.suppress(OSError, ValueError):
+            prev[sig] = signal.getsignal(sig)
+            signal.signal(sig, _defer)
+    try:
+        return _sync_settled(root, fetcher=fetcher)
+    finally:
+        for sig, old in prev.items():
+            with contextlib.suppress(OSError, ValueError):
+                signal.signal(sig, old)
+        _ = caught
+
+
+def _wait_pending_clear(url, rname, wait_sec, *, mono_fn=time.monotonic):
+    """Poll `GET /receipts?repo=...` until `pending_count == 0` or `wait_sec` expires."""
+    deadline = mono_fn() + wait_sec
+    announced = False
+    path = f"/receipts?{urllib.parse.urlencode({'repo': rname})}"
+    while True:
+        data, err = _approver_json(url, path)
+        if err or data is None:
+            return fatal(str(err or M("approval.auto_unsupported", url=url)))
+        pending_cnt = data.get("pending_count")
+        if isinstance(pending_cnt, bool) or not isinstance(pending_cnt, int):
+            return fatal(M("approval.auto_unsupported", url=url))
+        if pending_cnt <= 0:
+            return 0
+        if not announced:
+            print(M("approval.auto_waiting", count=pending_cnt, seconds=wait_sec, url=url))
+            announced = True
+        rem = deadline - mono_fn()
+        if rem <= 0:
+            print("  · %s" % M("approval.auto_timeout", count=pending_cnt, seconds=wait_sec),
+                  file=sys.stderr)
+            return 1
+        time.sleep(min(AUTO_POLL_INTERVAL_SEC, rem))
+
+
+def _cmd_auto(argv):
+    wait_sec, arg_err = _parse_auto_wait(argv)
+    if arg_err is not None:
+        return fatal(arg_err)
+    base = gate.GATE_REPO
+    _zd, data, disk_probs = load_verified_seal(base)
+    if disk_probs or not data:
+        return _fail_probs(disk_probs)
+    submit_rc = _cmd_submit([])
+    anchors = load_anchors(base)
+    if not _has_git(base) or not ((anchors or {}).get("approver_pub") or "").strip():
+        return submit_rc
     url = (os.environ.get(APPROVER_URL_ENV) or DEFAULT_APPROVER_URL).rstrip("/")
-    out_path = os.environ.get(RECEIPT_ENV) or _default_receipt_path(base)
-    _reconcile_requests(url, anc.get("repo") or repo_id(base), [], out_path, allow_offline=True)
+    rname = anchors.get("repo") or repo_id(base)
+    wait_rc = _wait_pending_clear(url, rname, wait_sec)
+    if wait_rc != 0:
+        return wait_rc
+    return _sync_settled_uninterrupted(base)
 
 
 def _cmd_submit(_argv):
@@ -3663,10 +3805,9 @@ def _cmd_submit(_argv):
         return _fail_probs(disk_probs)
     probs = _all_anchor_probs(base, auto_sync=False)
     if not probs:
-        _reconcile_clean_repo(base)
         print(M("approval.no_controlled_changes"))
         return 0
-    _auto_sync_for_probs(base, load_anchors(base) or {}, probs, reconcile=True)
+    _auto_sync_for_probs(base, load_anchors(base) or {}, probs)
     rem = _all_anchor_probs(base, auto_sync=False)
     if rem:
         return _fail_probs(rem)
@@ -3752,17 +3893,38 @@ def _cmd_keygen(argv):
         pq_pub_p = os.path.join(kdir, "pq_signing_pub.pem")
         sys_pq_p = os.path.join(sys_dir, "pq_signing_pub.pem")
         print(f"trust.keygen_pq_ok(pq_priv={pq_priv_p!r}, pq_pub={pq_pub_p!r})")
-        print(f"  pq) export EINFACHT_APPROVER_PQ_PUB={pq_pub_p} or install at {sys_pq_p}")
+        print(f"  pq) install {sys_pq_p} (or pass --pq-pub {pq_pub_p} to trust.py --init)")
     sys_pub_p = os.path.join(sys_dir, "signing_pub.pem")
     print(f"  1) approver signing key: {priv_p} (keep 0600 / SYSTEM+Administrators ACL, out-of-band)")
-    print(f"  2) install pubkey at {sys_pub_p} or export EINFACHT_APPROVER_PUB={pub_p}")
-    print(f"     (or set PINNED_APPROVER_PUB={pub_b64!r} in zreflect/trust.py and run trust.py --reseal=ALL --force)")
+    print(f"  2) install pubkey at {sys_pub_p} (or pass --pub {pub_p} to trust.py --init)")
     print("  3) in consumer repo: python3 zreflect/trust.py --init")
     return 0
 
 
-def _cmd_init(_argv):
-    if init_anchors() == 0:
+def _read_cli_pub_arg(argv, flag):
+    if flag not in argv:
+        return None, None
+    idx = argv.index(flag)
+    if idx + 1 >= len(argv) or argv[idx + 1].startswith("-"):
+        return None, f"{flag} requires a PEM file path"
+    val = _read_pub_text(argv[idx + 1])
+    if not val or _PEM_HDR not in val:
+        return None, f"{flag}: invalid or unreadable PEM public key {argv[idx + 1]!r}"
+    return val, None
+
+
+def _cmd_init(argv):
+    pub, err = _read_cli_pub_arg(argv, "--pub")
+    if err:
+        return fatal(err)
+    pq_pub, err = _read_cli_pub_arg(argv, "--pq-pub")
+    if err:
+        return fatal(err)
+    try:
+        rc = init_anchors(pub_b64=pub, pq_pub=pq_pub)
+    except RuntimeError as exc:
+        return fatal(str(exc))
+    if rc == 0:
         print(M("approval.anchors_created", path=ANCHORS_FILE))
         return 0
     print(M("approval.anchors_exist", path=ANCHORS_FILE), file=sys.stderr)
@@ -3790,19 +3952,23 @@ def _cmd_reseal(argv):
 
 
 _TRUST_FLAGS = frozenset({
-    "--verify-seal", "--verify-pr-base", "--init", "--keygen", "--pq",
-    "--sync", "--submit", "--migrate", "--upgrade", "--repo", "--upstream-workflow",
+    "--verify-seal", "--verify-pr-base", "--init", "--pub", "--pq-pub", "--keygen", "--pq",
+    "--sync", "--submit", "--auto", "--migrate", "--upgrade", "--repo", "--upstream-workflow",
     "--upstream-ref", "--check-upgrade", "--force", "--bump-seq", "--selftest",
 })
 
 
 def _main_cli(argv):
+    if any(a == "--auto" or a.startswith("--auto=") for a in argv):
+        return _cmd_auto(argv)
     for a in argv:
         if a.startswith("-") and not a.startswith("--reseal=") and a not in _TRUST_FLAGS:
             return fatal(M("registry.unknown_flag", flag=a))
     if any(a.startswith("--reseal=") for a in argv):
         return _cmd_reseal(argv)
-    if "--repo" in argv and not ("--upgrade" in argv or "--check-upgrade" in argv):
+    bad_repo = "--repo" in argv and not ("--upgrade" in argv or "--check-upgrade" in argv)
+    bad_pub = ("--pub" in argv or "--pq-pub" in argv) and "--init" not in argv
+    if bad_repo or bad_pub:
         return fatal(M("trust.unknown_command"))
     from typing import Any  # noqa: PLC0415
     table: dict[str, Any] = {

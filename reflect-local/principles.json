@@ -1,34 +1,75 @@
-{
-  "rules": [
-    {
-      "id": "zero_byte_hosting_and_site_build",
-      "text": "零字节托管与确定性站点构建：build-site.py 自证全绿（catalogue 校验双向 + 拒绝 release 件形状 + 确定性）",
-      "cmd": "python3 zreflect/registry.py --enforce check_site_build.py"
-    },
-    {
-      "id": "site_english_and_surface",
-      "text": "站点全英文与 7 文件发布面白名单：HTML/公开目录/已发布 Markdown 零 CJK，产物恰好等于白名单",
-      "cmd": "python3 zreflect/registry.py --enforce check_site_lang.py"
-    },
-    {
-      "id": "catalogue_derived_not_handwritten",
-      "text": "catalogue 严格派生不得手写：兜底 site/catalogue.json 的 releases 恒为空数组，sources.json 非空且同步器自证全绿",
-      "cmd": "python3 zreflect/registry.py --enforce check_catalogue.py"
-    },
-    {
-      "id": "release_tools_selftest",
-      "text": "正典工具链（check-license-l2.py 含 L1-L8、check-release-v2.py 含 R1-R4 与 check-ort.py ORT 适配器）自证全绿",
-      "cmd": "python3 -c \"import subprocess,sys;cmds=[[sys.executable,'tools/check-license-l2.py','--selftest'],[sys.executable,'tools/check-release-v2.py','--selftest'],[sys.executable,'tools/check-ort.py','--selftest']];sys.exit(1 if any(subprocess.run(c).returncode for c in cmds) else 0)\""
-    },
-    {
-      "id": "channel_verifier_selftest",
-      "text": "通道线上验收器（scripts/verify-channels.py，含构建指纹与 owned 分流）自证全绿",
-      "cmd": "python3 scripts/verify-channels.py --selftest"
-    },
-    {
-      "id": "hook_shell_selftest",
-      "text": "会话钩子薄壳（.kimi-code/hooks/einfacht-next.sh）语法与四例自证全绿",
-      "cmd": "sh .kimi-code/hooks/selftest.sh"
-    }
-  ]
-}
+[
+  {
+    "id": "zero_byte_hosting_and_site_build",
+    "text": "零字节托管与确定性站点构建：build-site.py 自证全绿（catalogue 校验双向 + 拒绝 release 件形状 + 确定性）",
+    "steps": [
+      {
+        "argv": ["{python}", "reflect-local/check_site_build.py"]
+      }
+    ]
+  },
+  {
+    "id": "site_english_and_surface",
+    "text": "站点全英文与 7 文件发布面白名单：HTML/公开目录/已发布 Markdown 零 CJK，产物恰好等于白名单",
+    "steps": [
+      {
+        "argv": ["{python}", "reflect-local/check_site_lang.py"]
+      }
+    ]
+  },
+  {
+    "id": "catalogue_derived_not_handwritten",
+    "text": "catalogue 严格派生不得手写：兜底 site/catalogue.json 的 releases 恒为空数组，sources.json 非空且同步器自证全绿",
+    "steps": [
+      {
+        "argv": ["{python}", "reflect-local/check_catalogue.py"]
+      }
+    ]
+  },
+  {
+    "id": "owned_channels_declared",
+    "text": "两条自有镜像通道（EdgeOne 与 Cloudflare）必须在 site/channels.json 中保持 owned: true 声明",
+    "steps": [
+      {
+        "argv": [
+          "{python}",
+          "-c",
+          "import json,sys;cs=json.load(open('site/channels.json',encoding='utf-8'))['channels'];bases={c.get('base'):c.get('owned') for c in cs};want={'https://static.isui.ren/':True,'https://static.mango-mesa.ccwu.cc/':True};ok=all(bases.get(k) is v for k,v in want.items());print('ok' if ok else 'missing owned channel');sys.exit(0 if ok else 1)"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "release_tools_selftest",
+    "text": "正典工具链（check-license-l2.py 含 L1-L8、check-release-v2.py 含 R1-R4 与 check-ort.py ORT 适配器）自证全绿",
+    "steps": [
+      {
+        "argv": ["{python}", "tools/check-license-l2.py", "--selftest"]
+      },
+      {
+        "argv": ["{python}", "tools/check-release-v2.py", "--selftest"]
+      },
+      {
+        "argv": ["{python}", "tools/check-ort.py", "--selftest"]
+      }
+    ]
+  },
+  {
+    "id": "channel_verifier_selftest",
+    "text": "通道线上验收器（scripts/verify-channels.py，含构建指纹与 owned 分流）自证全绿",
+    "steps": [
+      {
+        "argv": ["{python}", "scripts/verify-channels.py", "--selftest"]
+      }
+    ]
+  },
+  {
+    "id": "hook_shell_selftest",
+    "text": "会话钩子薄壳（.kimi-code/hooks/einfacht-next.sh）语法与四例自证全绿",
+    "steps": [
+      {
+        "argv": ["sh", ".kimi-code/hooks/selftest.sh"]
+      }
+    ]
+  }
+]

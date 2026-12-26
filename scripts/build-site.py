@@ -36,12 +36,17 @@ PUBLISHED_SPECS = (
 )
 CATALOGUE_NAME = "catalogue.json"
 SOURCES_NAME = "sources.json"
+TRUSTED_ROOT_NAME = "trusted_root.jsonl"
+TRUSTED_ROOT_SRC = os.path.join(HERE, "site", TRUSTED_ROOT_NAME)
 INDEX_NAME = "index.html"
 FILES_NAME = "files.json"
 LICENSE_NAME = "LICENSE"
 NULL_HTML = '<span class="m">null</span>'
 # 产物根层的文件（除 index.html / files.json 由构建器生成）
-PUBLISHED_ROOT = (LICENSE_NAME, CATALOGUE_NAME, SOURCES_NAME)
+PUBLISHED_ROOT = (LICENSE_NAME, CATALOGUE_NAME, SOURCES_NAME, TRUSTED_ROOT_NAME)
+ATTESTATION_REL_RE = re.compile(
+    r"^attestations/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+/[A-Za-z0-9._-]+/attestation\.sigstore\.json$"
+)
 README = os.path.join(HERE, "README.md")
 
 # 开放词表超集：正典 V9 codecs 是开放词表，闸门按超集匹配宁可误拒不漏放
@@ -198,13 +203,39 @@ def _read_build_meta():
     return counts, chans
 
 
-def build(out):
+def _copy_attestations(dist_dir, cat, att_dir):
+    if not att_dir:
+        return
+    base_abs = os.path.abspath(att_dir)
+    for e in cat.get("releases") or []:
+        if e.get("contract") not in ("v2", "v2.1"):
+            continue
+        rel = e.get("attestationPath") or ""
+        if not ATTESTATION_REL_RE.fullmatch(rel):
+            raise ValueError("refusing unsafe attestationPath: %r" % (rel,))
+        src_p = os.path.abspath(os.path.join(base_abs, rel))
+        if not src_p.startswith(base_abs + os.sep):
+            raise ValueError("attestationPath escaped source dir: %r" % (rel,))
+        if not os.path.isfile(src_p) or os.path.islink(src_p):
+            if e.get("status") == "retracted":
+                continue
+            raise FileNotFoundError("missing attestation bundle for %s: %s" % (e.get("id"), src_p))
+        with open(src_p, encoding="utf-8") as fh:
+            json.load(fh)
+        dst_p = os.path.join(dist_dir, rel)
+        os.makedirs(os.path.dirname(dst_p), exist_ok=True)
+        shutil.copy2(src_p, dst_p)
+
+
+def build(out, attestations_dir=None):
     # catalogue 是**派生产物**（scripts/sync-catalogue.py 从各仓 release 严格派生）。
     # 源文件 site/catalogue.json 只作兜底：派生件不在时用它，并**明说**是兜底，
     # 不许静默把「没派生」伪装成「派生结果为空」。
     derived = os.environ.get("CATALOGUE_DERIVED", "").strip()
     src = derived if derived and os.path.exists(derived) else CATALOGUE_SRC
     cat = load_catalogue(src)
+    if attestations_dir is None:
+        attestations_dir = os.environ.get("ATTESTATIONS_DIR", "").strip() or None
     if os.path.abspath(src) == os.path.abspath(CATALOGUE_SRC):
         print("⚠ catalogue 用的是源文件兜底（未派生）—— 发布前应先跑 "
               "scripts/sync-catalogue.py", file=sys.stderr)
@@ -217,12 +248,13 @@ def build(out):
     try:
         d = os.path.join(tmp, "dist")
         os.makedirs(os.path.join(d, "contract"))
-        os.makedirs(os.path.join(d, "tools"))
         for rel in PUBLISHED_SPECS:
             shutil.copy2(os.path.join(SPECS, rel), os.path.join(d, "contract", rel))
         shutil.copy2(src, os.path.join(d, CATALOGUE_NAME))
         shutil.copy2(SOURCES_SRC, os.path.join(d, SOURCES_NAME))
+        shutil.copy2(TRUSTED_ROOT_SRC, os.path.join(d, TRUSTED_ROOT_NAME))
         shutil.copy2(os.path.join(HERE, LICENSE_NAME), os.path.join(d, LICENSE_NAME))
+        _copy_attestations(d, cat, attestations_dir)
         counts, chans = _read_build_meta()
         with open(os.path.join(d, INDEX_NAME), "w", encoding="utf-8") as f:
             f.write(render_index(cat, fingerprint, counts, chans))
@@ -391,6 +423,7 @@ pre { font-family:monospace; background:#f4f4f8; border:1px solid #999;
       <div class="content"><ul class="menu">
         <li><a href="catalogue.json">catalogue.json</a></li>
         <li><a href="sources.json">sources.json</a></li>
+        <li><a href="trusted_root.jsonl">trusted_root.jsonl</a></li>
         <li><a href="LICENSE">LICENSE</a></li>
         <li><a href="https://github.com/ArchivalEra/Static-Contract">source</a></li>
       </ul></div>
@@ -402,10 +435,11 @@ pre { font-family:monospace; background:#f4f4f8; border:1px solid #999;
     <div class="block">
       <div class="caption"><a name="what" style="color:#fff">What</a></div>
       <div class="content">
-        <p><b>One release = one immutable tag = one <code>manifest.json</code> + N flat assets.</b>
-           Whitelisted names make <code>manifest.file</code> equal the real asset name;
-           clients never build names, so 404 has one meaning. Plain GET only.<br />
-           <b>apt's robustness + HTTP's simplicity.</b> Zero-byte hosting: metadata only,<br />
+        <p><b>One release = one GitHub Immutable Release = <code>licenses.json</code> (<code>l2.1</code>) + N flat assets.</b>
+           Platform-sealed Sigstore Bundle v0.3 release attestations bind every asset SHA-256
+           and the git commit SHA-1; zero detached checksums, signatures, or waivers.<br />
+           <b>Zero-byte hosting:</b> metadata, <code>trusted_root.jsonl</code>, and cached
+           <code>attestation.sigstore.json</code> bundles only;<br />
            <span class="m">failures stay out of the catalogue with the reason listed.</span></p>
       </div>
     </div>
@@ -414,7 +448,7 @@ pre { font-family:monospace; background:#f4f4f8; border:1px solid #999;
       <div class="caption"><a name="catalogue" style="color:#fff">Catalogue (@@NREL@@)</a>
         &middot; <a name="excluded" style="color:#fff">excluded @@NEXC@@</a></div>
       <div class="content">
-        <p class="m">Click an id for its <code>manifest.json</code>.
+        <p class="m">Click an id for its <code>licenses.json</code>.
            <a href="catalogue.json">catalogue.json</a> &mdash; machine-readable.</p>
         <table>
           <tr><th>id</th><th>license</th></tr>
@@ -452,11 +486,11 @@ pre { font-family:monospace; background:#f4f4f8; border:1px solid #999;
     <div class="block">
       <div class="caption"><a name="consume" style="color:#fff">Consume</a></div>
       <div class="content">
-<pre>GET &lt;base&gt;/manifest.json      # the only URL you need
-name = chunks[i].file         # verbatim, never build it
-GET &lt;base&gt;/&lt;name&gt;             # plain GET
-check bytes + sha256 &rarr; decode &rarr; concat &rarr; check entry.sha256</pre>
-        <p class="m">No Range, no conditional requests, no custom headers.</p>
+<pre>GET &lt;site&gt;/catalogue.json                  # check verified_at, expires_at, status
+GET &lt;site&gt;/trusted_root.jsonl              # append-only Sigstore/GitHub trust roots
+GET &lt;site&gt;/&lt;entry.attestationPath&gt;         # verify Sigstore Bundle v0.3 offline
+GET &lt;base&gt;/&lt;subject.name&gt;                  # fetch flat asset &amp; match subject sha256</pre>
+        <p class="m">Read filenames and SHA-256 digests strictly from the verified in-toto <code>subject[]</code> list.</p>
       </div>
     </div>
 
@@ -658,9 +692,10 @@ def selftest():
        lambda: not _gate_flag("attestation.sigstore.json", subdir="attestations/o/r/v1"))
     ok("闸门：普通文档放行", lambda: not _gate_flag("contract/v4.md"))
 
-    need = {INDEX_NAME, CATALOGUE_NAME, LICENSE_NAME, SOURCES_NAME,
+    need = {INDEX_NAME, CATALOGUE_NAME, LICENSE_NAME, SOURCES_NAME, TRUSTED_ROOT_NAME,
             *(f"contract/{rel}" for rel in PUBLISHED_SPECS)}
     ok("真构建：产物齐全 + 无 asset 形状", lambda: _check_real_build(need))
+    ok("真构建：attestation.sigstore.json 随站发布且禁越界", _check_attestation_copy)
     ok("确定性：两次构建逐字节一致", _check_deterministic)
     ok("★ 发布过滤：目录 / 点开头 / 非白名单后缀一律不收（__pycache__ 缺陷）",
        _check_publishable_filter)
@@ -691,14 +726,44 @@ def _gate_flag(name, subdir="."):
         shutil.rmtree(d, ignore_errors=True)
 
 
+def _check_attestation_copy():
+    with tempfile.TemporaryDirectory() as td:
+        att_root = os.path.join(td, "att")
+        rel = "attestations/ArchivalEra/demo/v1.0/attestation.sigstore.json"
+        src_p = os.path.join(att_root, rel)
+        os.makedirs(os.path.dirname(src_p), exist_ok=True)
+        open(src_p, "w", encoding="utf-8").write('{"mediaType":"ok"}\n')
+        cat_p = os.path.join(td, "cat.json")
+        json.dump({
+            "schema": 1, "verified_at": "2026-12-26T00:00:00Z", "excluded": [],
+            "releases": [{
+                "id": "ArchivalEra/demo@v1.0", "contract": "v2.1", "immutable": True,
+                "commitSha": "a" * 40, "attestationPath": rel,
+                "base": "https://static.isui.ren/ArchivalEra/demo/releases/download/v1.0/",
+            }],
+        }, open(cat_p, "w", encoding="utf-8"))
+        dist = os.path.join(td, "dist")
+        old_env = os.environ.get("CATALOGUE_DERIVED")
+        os.environ["CATALOGUE_DERIVED"] = cat_p
+        try:
+            build(dist, attestations_dir=att_root)
+        finally:
+            if old_env is None:
+                os.environ.pop("CATALOGUE_DERIVED", None)
+            else:
+                os.environ["CATALOGUE_DERIVED"] = old_env
+        return os.path.isfile(os.path.join(dist, rel)) and os.path.isfile(os.path.join(dist, TRUSTED_ROOT_NAME))
+
+
 def main(argv):
     if "--selftest" in argv:
         return selftest()
     if "--out" not in argv:
-        print("用法：build-site.py --out <dir> | --selftest", file=sys.stderr)
+        print("用法：build-site.py --out <dir> [--attestations-dir <dir>] | --selftest", file=sys.stderr)
         return 2
     out = argv[argv.index("--out") + 1]
-    build(out)
+    att_dir = argv[argv.index("--attestations-dir") + 1] if "--attestations-dir" in argv else None
+    build(out, attestations_dir=att_dir)
     print("built → %s" % out)
     return 0
 

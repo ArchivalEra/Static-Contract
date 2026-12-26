@@ -25,7 +25,7 @@ jobs:
           check-latest: true
 
       - name: Install instrument deps
-        run: python3 -m pip install --quiet zstandard cryptography 'ruff==0.17.3' 'mypy==1.13.0'
+        run: python3 -m pip install --quiet zstandard cryptography 'ruff==0.17.6' 'mypy==1.13.0'
 
       - name: Pull shellcheck instrument
         run: docker pull koalaman/shellcheck:stable

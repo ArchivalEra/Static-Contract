@@ -1,86 +1,166 @@
 {
- "schema": 1,
- "generated": "2026-12-06T19:30:37+0800",
- "_why": "事实台账：每条 = 一个测出来的值 + 复跑命令 + 出处。别手改，跑 zreflect/facts.py。",
+ "schema": 2,
+ "generated": "2026-12-26T21:00:25+0800",
+ "_why": "事实台账：每条 = 一个测出来的值 + 结构化复跑步骤 + 出处。别手改，跑 zreflect/facts.py。",
  "facts": {
   "specs_md": {
    "value": 12,
-   "cmd": "test -d specs && ls specs/*.md | wc -l",
    "source": "specs/",
-   "measured_at": "2026-12-06T19:30:34+0800",
+   "measured_at": "2026-12-26T21:00:23+0800",
    "first_seen": "2026-12-06",
+   "steps": [
+    {
+     "argv": [
+      "{python}",
+      "-c",
+      "import glob;print(len(glob.glob('specs/*.md')))"
+     ]
+    }
+   ],
    "note": "contract canon + evolution history document count (canon = v4)"
   },
   "tool_check_license_selftest_pass": {
    "value": 58,
-   "cmd": "test -f tools/check-license-l2.py && python3 tools/check-license-l2.py --selftest 2>/dev/null | grep -c '^PASS'",
    "source": "tools/check-license-l2.py",
-   "measured_at": "2026-12-06T19:30:34+0800",
+   "measured_at": "2026-12-26T21:00:23+0800",
    "first_seen": "2026-12-06",
+   "steps": [
+    {
+     "argv": [
+      "{python}",
+      "-c",
+      "import subprocess,sys;p=subprocess.run([sys.executable,'tools/check-license-l2.py','--selftest'],stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,text=True,encoding='utf-8');sys.exit(p.returncode) if p.returncode else print(sum(1 for l in p.stdout.splitlines() if l.startswith('PASS')))"
+     ]
+    }
+   ],
    "note": "license contract l2 validator selftest pass count (L1-L8 + OSADL + ORT classifications)"
   },
   "tool_check_release_v2_selftest_pass": {
-   "value": 32,
-   "cmd": "test -f tools/check-release-v2.py && python3 tools/check-release-v2.py --selftest 2>/dev/null | grep -c '^PASS'",
+   "value": 35,
    "source": "tools/check-release-v2.py",
-   "measured_at": "2026-12-06T19:30:34+0800",
-   "first_seen": "2026-12-06",
+   "measured_at": "2026-12-26T21:00:23+0800",
+   "first_seen": "2026-12-26",
+   "steps": [
+    {
+     "argv": [
+      "{python}",
+      "-c",
+      "import subprocess,sys;p=subprocess.run([sys.executable,'tools/check-release-v2.py','--selftest'],stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,text=True,encoding='utf-8');sys.exit(p.returncode) if p.returncode else print(sum(1 for l in p.stdout.splitlines() if l.startswith('PASS')))"
+     ]
+    }
+   ],
    "note": "un-chunked Immutable Release contract v2 0.1s validator selftest pass count (R1-R4 + l2)"
   },
   "tool_check_ort_selftest_pass": {
-   "value": 6,
-   "cmd": "test -f tools/check-ort.py && python3 tools/check-ort.py --selftest 2>/dev/null | grep -c '^PASS'",
+   "value": 8,
    "source": "tools/check-ort.py",
-   "measured_at": "2026-12-06T19:30:34+0800",
-   "first_seen": "2026-12-05",
+   "measured_at": "2026-12-26T21:00:23+0800",
+   "first_seen": "2026-12-26",
+   "steps": [
+    {
+     "argv": [
+      "{python}",
+      "-c",
+      "import subprocess,sys;p=subprocess.run([sys.executable,'tools/check-ort.py','--selftest'],stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,text=True,encoding='utf-8');sys.exit(p.returncode) if p.returncode else print(sum(1 for l in p.stdout.splitlines() if l.startswith('PASS')))"
+     ]
+    }
+   ],
    "note": "ORT CI policy + SPDX-2.2 bridge + l2 adapter selftest pass count"
   },
   "site_build_selftest_pass": {
-   "value": 20,
-   "cmd": "test -f scripts/build-site.py && python3 scripts/build-site.py --selftest 2>/dev/null | grep -c '^PASS'",
+   "value": 21,
    "source": "scripts/build-site.py",
-   "measured_at": "2026-12-06T19:30:34+0800",
-   "first_seen": "2026-12-05",
+   "measured_at": "2026-12-26T21:00:23+0800",
+   "first_seen": "2026-12-26",
+   "steps": [
+    {
+     "argv": [
+      "{python}",
+      "-c",
+      "import subprocess,sys;p=subprocess.run([sys.executable,'scripts/build-site.py','--selftest'],stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,text=True,encoding='utf-8');sys.exit(p.returncode) if p.returncode else print(sum(1 for l in p.stdout.splitlines() if l.startswith('PASS')))"
+     ]
+    }
+   ],
    "note": "site builder selftest pass count (catalogue + zero-byte gate + determinism)"
   },
   "sync_catalogue_selftest_pass": {
-   "value": 17,
-   "cmd": "test -f scripts/sync-catalogue.py && python3 scripts/sync-catalogue.py --selftest 2>/dev/null | grep -c '^PASS'",
+   "value": 22,
    "source": "scripts/sync-catalogue.py",
-   "measured_at": "2026-12-06T19:30:36+0800",
-   "first_seen": "2026-12-05",
+   "measured_at": "2026-12-26T21:00:25+0800",
+   "first_seen": "2026-12-26",
+   "steps": [
+    {
+     "argv": [
+      "{python}",
+      "-c",
+      "import subprocess,sys;p=subprocess.run([sys.executable,'scripts/sync-catalogue.py','--selftest'],stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,text=True,encoding='utf-8');sys.exit(p.returncode) if p.returncode else print(sum(1 for l in p.stdout.splitlines() if l.startswith('PASS')))"
+     ]
+    }
+   ],
    "note": "catalogue deriver selftest pass count (v2 R1-R5 Sigstore/TSA)"
   },
   "verify_channels_selftest_pass": {
    "value": 10,
-   "cmd": "test -f scripts/verify-channels.py && python3 scripts/verify-channels.py --selftest 2>/dev/null | grep -c '^PASS'",
    "source": "scripts/verify-channels.py",
-   "measured_at": "2026-12-06T19:30:36+0800",
+   "measured_at": "2026-12-26T21:00:25+0800",
    "first_seen": "2026-11-24",
+   "steps": [
+    {
+     "argv": [
+      "{python}",
+      "-c",
+      "import subprocess,sys;p=subprocess.run([sys.executable,'scripts/verify-channels.py','--selftest'],stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,text=True,encoding='utf-8');sys.exit(p.returncode) if p.returncode else print(sum(1 for l in p.stdout.splitlines() if l.startswith('PASS')))"
+     ]
+    }
+   ],
    "note": "channel verifier selftest pass count (fingerprint + owned routing)"
   },
   "catalogue_releases": {
    "value": 0,
-   "cmd": "python3 -c \"import json;print(len(json.load(open('site/catalogue.json'))['releases']))\"",
    "source": "site/catalogue.json",
-   "measured_at": "2026-12-06T19:30:37+0800",
+   "measured_at": "2026-12-26T21:00:25+0800",
    "first_seen": "2026-11-01",
+   "steps": [
+    {
+     "argv": [
+      "{python}",
+      "-c",
+      "import json;print(len(json.load(open('site/catalogue.json',encoding='utf-8'))['releases']))"
+     ]
+    }
+   ],
    "note": "release entries in the fallback catalogue (must stay 0)"
   },
   "retractions_count": {
    "value": 8,
-   "cmd": "python3 -c \"import json;print(len(json.load(open('retractions.json'))['retractions']))\"",
    "source": "retractions.json",
-   "measured_at": "2026-12-06T19:30:37+0800",
+   "measured_at": "2026-12-26T21:00:25+0800",
    "first_seen": "2026-11-24",
+   "steps": [
+    {
+     "argv": [
+      "{python}",
+      "-c",
+      "import json;print(len(json.load(open('retractions.json',encoding='utf-8'))['retractions']))"
+     ]
+    }
+   ],
    "note": "retracted assertions guarded against resurfacing"
   },
   "core_seal": {
-   "value": "eb77f2450f77a38e7dabcaedbaeef758b748e56e66eff735e7b78f55a9a8e0b0",
-   "cmd": "python3 zreflect/trust.py --verify-seal",
+   "value": "117cac104b1d8de4e9f0f2f4e8d82aae2cf68a848b90027daa9ef4945f45df58",
    "source": "seal",
-   "measured_at": "2026-12-06T19:30:37+0800",
-   "first_seen": "2026-12-06",
+   "measured_at": "2026-12-26T21:00:25+0800",
+   "first_seen": "2026-12-26",
+   "steps": [
+    {
+     "argv": [
+      "{python}",
+      "zreflect/trust.py",
+      "--verify-seal"
+     ]
+    }
+   ],
    "note": "共享核心双层 SHA-256 Merkle 根（由 trust.py --verify-seal 复跑验证）"
   }
  }

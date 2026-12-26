@@ -55,11 +55,14 @@ jobs:
                 --license-classifications-file /ort-config/license-classifications.yml
             '
 
-      # 3. Adapter: generate licenses.json (schema: "l2.1") from verified ORT output
+      # 3. Adapter: generate licenses.json (schema: "l2.1") from verified ORT output.
+      #    Note: --emit-l2 writes licenses.json only; stage LICENSE and THIRD_PARTY_LICENSES.txt
+      #    into dist/ separately before step 4.
       - name: Generate compliance assets from ORT result
         run: |
           python3 /tmp/contract/tools/check-ort.py \
             --emit-l2 /tmp/ort-out/eval/evaluation-result.json \
+            --source-ref "${GITHUB_REF_NAME}" \
             --license-url "https://spdx.org/licenses/AGPL-3.0-or-later.html" \
             --local-license LICENSE \
             --third-party-license THIRD_PARTY_LICENSES.txt \
@@ -67,7 +70,7 @@ jobs:
 
       # 4. 0.1s pure offline pre-publish gate on staged dist/ (guards manual edits/bypass)
       - name: Verify staged v2.1 release directory (R1-R4 + l2.1 L1-L8)
-        run: python3 /tmp/contract/tools/check-release-v2.py --base dist/
+        run: python3 /tmp/contract/tools/check-release-v2.py --base dist/ --tag "${GITHUB_REF_NAME}"
 
       # 5a. Optional (recommended): attach SLSA Build Provenance (https://slsa.dev/provenance/v1)
       # - name: Attest Build Provenance (SLSA v1)

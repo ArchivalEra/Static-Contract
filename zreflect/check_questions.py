@@ -138,16 +138,122 @@ def _parallel_problems(name, text):
     raw = doc.question_field(text, "Parallel")
     if raw is None:
         return []
-    val = raw.strip().lower()
+    val = raw.strip()
     if val not in ("true", "false"):
         return [M("questions.bad_parallel", name=name, actual=raw)]
     return []
 
 
-def is_parallel(text):
-    """Whether a question explicitly opts into parallel settler replay (`Parallel: true`)."""
-    raw = doc.question_field(text, "Parallel")
-    return (raw or "").strip().lower() == "true"
+def _missing_argv_path(argv, chk):
+    skip_next = False
+    for tok in argv[1:]:
+        if skip_next:
+            skip_next = False
+            continue
+        if tok in ("-c", "-m"):
+            skip_next = True
+            continue
+        if tok.startswith("-") or "://" in tok:
+            continue
+        if any(tok.endswith(x) or x in tok for x in PATHISH) and not chk(tok):
+            return tok
+    return None
+
+
+def _json_status_problems(name, meta):
+    raw_st = meta.get("status")
+    if not isinstance(raw_st, str) or not raw_st.strip():
+        return [M("questions.missing_status", name=name)], ""
+    st = raw_st.strip().lower().split()[0]
+    if st not in doc.VALID_STATUS:
+        return [M("questions.bad_status", name=name, actual=st, expected=", ".join(doc.VALID_STATUS))], st
+    return [], st
+
+
+def _json_parallel_problems(name, meta):
+    if "parallel" not in meta:
+        return []
+    val = meta.get("parallel")
+    if not isinstance(val, bool):
+        return [M("questions.bad_parallel", name=name, actual=str(val))]
+    return []
+
+
+def _json_settling_cmd_problems(name, sv, chk):
+    out: list = []
+    oz, onz = sv.get("on_zero"), sv.get("on_nonzero")
+    if not (isinstance(oz, str) and oz.strip()
+            and isinstance(onz, str) and onz.strip()
+            and oz.strip() != onz.strip()):
+        out.append(M("questions.no_distinct_outcomes", name=name))
+    steps = sv.get("steps")
+    s_errs = doc.steps_shape_problems(steps)
+    if s_errs:
+        out.append(M("criteria.exec_position_is_prose",
+                     where=name, field="settling", value="; ".join(s_errs)[:60]))
+        return out
+    for step in steps:
+        bad_tok = _missing_argv_path(step["argv"], chk)
+        if bad_tok:
+            out.append(M("questions.settler_missing", name=name, target=bad_tok))
+            break
+    return out
+
+
+def _json_settling_problems(name, meta, st, chk, runner=None, verify_resolved=False):
+    sv = meta.get("settling")
+    if not isinstance(sv, dict) or not sv.get("kind"):
+        return [M("questions.missing_settling", name=name)]
+    kind = sv.get("kind")
+    if kind == "none":
+        if st == "resolved":
+            return [M("questions.resolved_cannot_be_none", name=name)]
+        fd = sv.get("first_deliverable")
+        if isinstance(fd, str) and fd.strip():
+            return []
+        return [M("questions.none_without_first_deliverable", name=name)]
+    if kind != "command":
+        return [M("questions.bad_header", name=name, error=f"unknown settling.kind: {kind!r}")]
+    out = _json_settling_cmd_problems(name, sv, chk)
+    if out or st != "resolved" or not (verify_resolved or runner is not None):
+        return out
+    steps = sv["steps"]
+    display = doc.format_steps_display(steps)
+    rc, cmd_out = runner(display) if runner is not None else gate.run_steps(steps, cached=True)
+    if rc != 0:
+        out.append(_settler_failed(name, display, rc, cmd_out))
+    return out
+
+
+def _check_one_json_question(name, meta, err, chk, runner, verify):
+    if err:
+        return [M("questions.bad_header", name=name, error=err)]
+    st_probs, st = _json_status_problems(name, meta)
+    out = st_probs + _json_parallel_problems(name, meta)
+    return out + _json_settling_problems(name, meta, st, chk, runner=runner, verify_resolved=verify and not out)
+
+
+def _check_one_question(name, text, chk, runner, verify):
+    fmt, meta, _counts, _body, err = doc.parse_question_record(text)
+    if fmt == "json":
+        return _check_one_json_question(name, meta, err, chk, runner, verify)
+    out = _status_problems(name, text) + _parallel_problems(name, text)
+    return out + _settling_problems(name, text, chk, runner=runner, verify_resolved=verify and not out)
+
+
+def parallel_pref(text):
+    """Return tri-state parallel preference (`True`, `False`, or `None` to inherit global)."""
+    fmt, meta, _counts, _body, err = doc.parse_question_record(text)
+    if fmt == "json":
+        if err or "parallel" not in meta or not isinstance(meta.get("parallel"), bool):
+            return None
+        return meta["parallel"]
+    raw = (doc.question_field(text, "Parallel") or "").strip()
+    if raw == "true":
+        return True
+    if raw == "false":
+        return False
+    return None
 
 
 def _split_and_chain(cmd):
@@ -198,44 +304,41 @@ def _settler_failed(name, cmd, rc, out):
              cmd=cmd[:60], detail=detail)
 
 
-def _check_one_question(name, text, chk, runner, verify):
-    out = _status_problems(name, text) + _parallel_problems(name, text)
-    return out + _settling_problems(name, text, chk, runner=runner, verify_resolved=verify and not out)
-
-
-_REENTRANT_SUB = ("check_questions", "registry.py", "harness.py", "examples.py --")
-
-
-def _collect_prewarm_subs(ordered, targets, chk):
-    subs = []
-    for name, text in ordered:
-        sv = doc.question_field(text, "Settling") if (name in targets and doc.status_of(text) == "resolved") else ""
-        bad = _status_problems(name, text) or _parallel_problems(name, text) or doc.question_field(text, "Parallel") == "false"
-        if not sv or trust_core.is_none_like(sv) or bad or _check_settler_exec(name, sv, chk):
-            continue
-        for sub in _split_and_chain(doc.settling_cmd(sv)):
-            if not any(tok in sub for tok in _REENTRANT_SUB):
-                subs.append(sub)
-    return subs
+def _question_is_reentrant(text):
+    fmt, meta, _counts, _body, err = doc.parse_question_record(text)
+    if fmt == "json":
+        if err:
+            return True
+        sv = meta.get("settling")
+        if not isinstance(sv, dict) or sv.get("kind") != "command":
+            return False
+        steps = sv.get("steps")
+        if not isinstance(steps, list) or doc.steps_shape_problems(steps):
+            return True
+        return any(tok in arg for st in steps for arg in st["argv"] for tok in _REENTRANT_SUB)
+    return any(tok in doc.settling_cmd(doc.question_field(text, "Settling") or "") for tok in _REENTRANT_SUB)
 
 
 def _problems_inner(files, chk, runner, targets):
-    import concurrent.futures  # noqa: PLC0415
     ordered = sorted(files.items())
-    if runner is None and len(targets) > 1:
-        gate.prewarm_cmds(_collect_prewarm_subs(ordered, targets, chk))
-    par_items = [(n, t) for n, t in ordered if is_parallel(t) and runner is None and n in targets
-                 and not any(tok in doc.settling_cmd(doc.question_field(t, "Settling") or "") for tok in _REENTRANT_SUB)]
-    par_results: dict[str, list] = {}
-    if par_items:
-        with concurrent.futures.ThreadPoolExecutor(max_workers=min(4, len(par_items))) as pool:
-            futs = {n: pool.submit(_check_one_question, n, t, chk, runner, True) for n, t in par_items}
-            for n, fut in futs.items():
-                par_results[n] = fut.result()
-    out: list = []
-    for name, text in ordered:
-        out += par_results[name] if name in par_results else _check_one_question(name, text, chk, runner, name in targets)
-    return out
+    if not targets or runner is not None:
+        out: list = []
+        for name, text in ordered:
+            out += _check_one_question(name, text, chk, runner, name in targets)
+        return out
+
+    def _par_of(item):
+        name, text = item
+        if name not in targets or _question_is_reentrant(text):
+            return False
+        return parallel_pref(text)
+
+    results = gate.run_owners(
+        ordered,
+        lambda it: _check_one_question(it[0], it[1], chk, None, it[0] in targets),
+        parallel_of=_par_of,
+    )
+    return [p for chunk in results for p in chunk]
 
 
 def problems(files, exists=None, runner=None, verify_resolved=False):
@@ -249,31 +352,42 @@ def problems(files, exists=None, runner=None, verify_resolved=False):
     return _problems_inner(files, chk, runner, targets)
 
 
-def _resolved_targets_to_verify(_qdir, files, _all_resolved, depth=0):
+_REENTRANT_SUB = ("check_questions", "registry.py", "harness.py", "examples.py --")
+
+
+def _resolved_targets_to_verify(files, depth=0):
     targets = {k for k, v in files.items() if doc.status_of(v) == "resolved"}
     if depth <= 0:
         return targets
-    reentrant = ("check_questions.py", "registry.py --run", "harness.py")
-    return {k for k in targets if not any(tok in doc.settling_cmd(doc.question_field(files[k], "Settling") or "") for tok in reentrant)}
+    return {k for k in targets if not _question_is_reentrant(files[k])}
+
+
+def _check_all_questions(files, qdir, argv, depth):
+    import trust  # noqa: PLC0415
+    probs = trust.check_questions_against_anchor(files, qdir=qdir)
+    if not probs:
+        probs = problems(files, verify_resolved=set())
+    if probs:
+        return probs
+    targets = _resolved_targets_to_verify(files, depth=depth)
+    if "--affected" in argv:
+        import impact  # noqa: PLC0415
+        picked = impact.affected_questions(impact.git_changed_files(), files)
+        if picked is not None:
+            targets = {k for k in targets if k in picked}
+    return problems(files, verify_resolved=targets) if targets else []
 
 
 def run(argv):
     depth = gate.trusted_replay_depth()
     if depth < 0 or depth >= 3:
         return fatal(M("replay.too_deep", depth=depth, limit=3))
-    pos = [a for a in argv if a != "--all-resolved"]
+    pos = [a for a in argv if a != "--affected"]
     qdir = pos[0] if pos else knobs.questions_dir()
     files = doc.collect_questions(pos[0] if pos else None)
     if not files:
         return fatal(M("questions.guard_empty", count=0))
-    import trust  # noqa: PLC0415
-    probs = trust.check_questions_against_anchor(files, qdir=qdir)
-    if not probs:
-        probs = problems(files, verify_resolved=set())
-    if not probs:
-        targets = _resolved_targets_to_verify(qdir, files, "--all-resolved" in argv, depth=depth)
-        if targets:
-            probs = problems(files, verify_resolved=targets)
+    probs = gate.with_run_cache(lambda: _check_all_questions(files, qdir, argv, depth))
     n_open = sum(1 for t in files.values() if not doc.is_resolved(t))
     return finish(M("questions.title"), probs,
                   M("questions.ok", count=len(files), open=n_open))
@@ -311,15 +425,13 @@ def _cases():
             [p.code for p in problems({"questions/09.md": _q(status="wontfix")}, exists=lambda p: True)] == ["questions.bad_status"]
             and [p.code for p in problems({"questions/12.md": _q(status="needs-triage")}, exists=lambda p: True)] == ["questions.bad_status"]),
         ("★ questions.depth_one_still_verifies_non_self", lambda: (
-            q3 in _resolved_targets_to_verify("questions", {q3: _q(status="resolved")}, False, depth=1)
+            q3 in _resolved_targets_to_verify({q3: _q(status="resolved")}, depth=1)
             and q4 not in _resolved_targets_to_verify(
-                "questions",
                 {q4: _q(status="resolved", settling="python3 zreflect/check_questions.py -- rc=0 => ok; rc=1 => bad")},
-                False, depth=1)
+                depth=1)
             and q5 not in _resolved_targets_to_verify(
-                "questions",
                 {q5: _q(status="resolved", settling="python3 zreflect/harness.py -- rc=0 => ok; rc=1 => bad")},
-                False, depth=1))),
+                depth=1))),
         ("★ questions.closed_status_table", lambda:
             doc.is_resolved(_q(status="resolved")) is True
             and doc.is_resolved(_q(status="ready-for-human")) is False
@@ -370,12 +482,73 @@ def _cases():
         ("★ questions.bad_parallel_rejected",
          lambda: [p.code for p in problems(
              {"questions/13.md": _q() + "**Parallel:** maybe\n"}, exists=lambda p: True)]
+         == ["questions.bad_parallel"]
+         and [p.code for p in problems(
+             {"questions/14.md": _q() + "**Parallel:** False\n"}, exists=lambda p: True)]
          == ["questions.bad_parallel"]),
         ("questions.parallel_and_and_chain_split",
-         lambda: is_parallel(_q() + "**Parallel:** true\n")
+         lambda: parallel_pref(_q() + "**Parallel:** true\n") is True
+         and parallel_pref(_q() + "**Parallel:** false\n") is False
+         and parallel_pref(_q() + "**Parallel:** False\n") is None
+         and parallel_pref(_q()) is None
          and _split_and_chain("python3 a.py && python3 b.py") == ["python3 a.py", "python3 b.py"]),
         ("★ questions.anchor_checked_before_resolved_exec", _anchor_before_exec_case),
+        ("★ questions.json_header_contract", _json_header_cases),
     ]
+
+
+def _json_header_edge_cases():
+    malformed = (doc.JSON_HDR_OPEN
+                 + '{"status":"resolved","settling":{"kind":"command","steps":["not-a-dict"],'
+                 + '"on_zero":"ok","on_nonzero":"bad"}}\n```\n# bad\n')
+    if not _question_is_reentrant(malformed):
+        return False
+    if [p.code for p in problems({"questions/08.md": malformed, "questions/09.md": malformed}, verify_resolved=True)] != [
+        "criteria.exec_position_is_prose", "criteria.exec_position_is_prose",
+    ]:
+        return False
+    same_out = (doc.JSON_HDR_OPEN
+                + '{"status":"ready-for-agent","settling":{"kind":"command",'
+                + '"steps":[{"argv":["{python}","-V"]}],"on_zero":"same","on_nonzero":"same"}}\n```\n# same\n')
+    if [p.code for p in problems({"questions/10.md": same_out})] != ["questions.no_distinct_outcomes"]:
+        return False
+    case_dup = doc.JSON_HDR_OPEN + '{"Status":"ready-for-agent","status":"resolved"}\n```\n# cdup\n'
+    return [p.code for p in problems({"questions/11.md": case_dup})] == ["questions.bad_header"]
+
+
+def _json_header_cases():
+    ok_j = (doc.JSON_HDR_OPEN
+            + '{"status":"ready-for-agent","parallel":true,"settling":{"kind":"command",'
+            + '"steps":[{"argv":["{python}","zreflect/facts.py","--check"]}],'
+            + '"on_zero":"ok","on_nonzero":"bad"}}\n```\n\n# 1: sample\n')
+    if problems({"questions/01.md": ok_j}, exists=lambda _p: True):
+        return False
+    none_open = (doc.JSON_HDR_OPEN
+                 + '{"status":"ready-for-agent","settling":{"kind":"none","first_deliverable":"build it"}}\n```\n# 2\n')
+    if problems({"questions/02.md": none_open}, exists=lambda _p: False):
+        return False
+    none_res = (doc.JSON_HDR_OPEN
+                + '{"status":"resolved","settling":{"kind":"none","first_deliverable":"build it"}}\n```\n# 3\n')
+    if [p.code for p in problems({"questions/03.md": none_res}, exists=lambda _p: False)] != ["questions.resolved_cannot_be_none"]:
+        return False
+    dup = doc.JSON_HDR_OPEN + '{"status":"ready-for-agent","status":"resolved"}\n```\n# 4\n'
+    if [p.code for p in problems({"questions/04.md": dup}, exists=lambda _p: True)] != ["questions.bad_header"]:
+        return False
+    bad_miss = (doc.JSON_HDR_OPEN
+                + '{"status":"ready-for-agent","settling":{"kind":"command",'
+                + '"steps":[{"argv":["{python}","zreflect/missing.py"]}],"on_zero":"ok","on_nonzero":"bad"}}\n```\n# 5\n')
+    if [p.code for p in problems({"questions/05.md": bad_miss}, exists=lambda _p: False)] != ["questions.settler_missing"]:
+        return False
+    if not _json_header_edge_cases():
+        return False
+    res_ok = (doc.JSON_HDR_OPEN
+              + '{"status":"resolved","settling":{"kind":"command",'
+              + '"steps":[{"argv":["{python}","-c","raise SystemExit(0)"]}],'
+              + '"on_zero":"ok","on_nonzero":"bad"}}\n```\n# 6\n')
+    res_fail = res_ok.replace("SystemExit(0)", "SystemExit(3)")
+    return (not problems({"questions/06.md": res_ok}, verify_resolved=True)
+            and [p.code for p in problems({"questions/07.md": res_fail}, verify_resolved=True)]
+            == ["questions.resolved_settler_failed"])
 
 
 def _anchor_before_exec_case():
@@ -400,7 +573,7 @@ def _anchor_before_exec_case():
 
 
 GATE = meta("Question ledger gate", "an unresolved question must carry a runnable settler",
-            knobs=("REFLECT_QUESTIONS",), name_dependent=True)
+            knobs=("REFLECT_QUESTIONS",), name_dependent=True, parallel=False)
 
 if __name__ == "__main__":
     sys.exit(main_selftest_or(sys.argv[1:], M("gate.title.questions"),

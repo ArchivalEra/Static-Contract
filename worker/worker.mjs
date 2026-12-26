@@ -37,6 +37,7 @@ const SITE_UPSTREAM =
 const SITE_ALLOWED_EXT = new Set([
 	".html",
 	".json",
+	".jsonl",
 	".md",
 	".py",
 	".svg",
@@ -57,6 +58,7 @@ const SITE_BARE_NAMES = new Set(["LICENSE", "NOTICE", "COPYING", "AUTHORS"]);
 const TYPES = {
 	".html": "text/html; charset=utf-8",
 	".json": "application/json; charset=utf-8",
+	".jsonl": "application/x-ndjson; charset=utf-8",
 	".md": "text/markdown; charset=utf-8",
 	".py": "text/x-python; charset=utf-8",
 	".svg": "image/svg+xml; charset=utf-8",

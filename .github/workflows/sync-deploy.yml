@@ -54,6 +54,9 @@ jobs:
       # 任一 release 不过 G1–G6 就不进 array（记入 excluded 并发布）；
       # 任一 **source 取数失败** ⇒ 本步红 ⇒ 后续构建/部署全部中止，
       # 三条通道保持上次的好结果 —— 绝不发布一个「所有 release 都消失」的空目录。
+      - name: Install cryptography for offline Sigstore verification
+        run: python3 -m pip install --quiet cryptography
+
       - name: 派生 catalogue（严格校验，坏的不上架）
         env:
           GITHUB_TOKEN: ${{ github.token }}
@@ -61,17 +64,28 @@ jobs:
         run: |
           set -euo pipefail
           echo "mirror: $SC_MIRROR → branch ${{ matrix.branch }}"
+          prev_args=()
+          if git fetch --depth=1 origin "${{ matrix.branch }}" 2>/dev/null; then
+            if git show "origin/${{ matrix.branch }}:catalogue.json" > "$RUNNER_TEMP/prev-catalogue.json" 2>/dev/null; then
+              prev_args=(--prev "$RUNNER_TEMP/prev-catalogue.json")
+            fi
+          fi
+          mkdir -p "$RUNNER_TEMP/attestations"
           python3 scripts/sync-catalogue.py --selftest
-          python3 scripts/sync-catalogue.py --out "$RUNNER_TEMP/catalogue.json"
+          python3 scripts/sync-catalogue.py \
+            --out "$RUNNER_TEMP/catalogue.json" \
+            --attestations-out "$RUNNER_TEMP/attestations" \
+            "${prev_args[@]}"
           # 同时放一份到仓根，供站点语言闸门 H4 检查（它要读真实排除原因）
           cp "$RUNNER_TEMP/catalogue.json" site/catalogue.live.json
           echo "CATALOGUE_DERIVED=$RUNNER_TEMP/catalogue.json" >> "$GITHUB_ENV"
+          echo "ATTESTATIONS_DIR=$RUNNER_TEMP/attestations" >> "$GITHUB_ENV"
 
       - name: 站点闸门（英文 / 废弃标 / 链接）—— 构建前，查源与 catalogue
         run: python3 reflect-local/check_site_lang.py
 
       - name: 构建站点
-        run: python3 scripts/build-site.py --out site/dist
+        run: python3 scripts/build-site.py --out site/dist --attestations-dir "$RUNNER_TEMP/attestations"
 
       - name: 发布到 ${{ matrix.branch }} 分支（orphan 单提交，强推）
         env:

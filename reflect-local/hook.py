@@ -429,7 +429,7 @@ def _t_staged_readmes(d):
     if os.path.isfile(os.path.join(TOOL_REPO, _RUFF_TOML)):
         shutil.copy2(os.path.join(TOOL_REPO, _RUFF_TOML), os.path.join(d, _RUFF_TOML))
     open(os.path.join(d, "knobs.json"), "w", encoding="utf-8").write(
-        '{"REFLECT_READMES": "README.md,README.zh.md,README.de.md"}\n')
+        '{"REFLECT_PARALLEL": false, "REFLECT_READMES": "README.md,README.zh.md,README.de.md"}\n')
     for fn in ("README.md", "README.zh.md", "README.de.md"):
         open(os.path.join(d, fn), "w", encoding="utf-8").write(f"# {fn}\nREADME.md README.zh.md README.de.md\n")
     _git(d, "add", "README.md")
