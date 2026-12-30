@@ -31,7 +31,7 @@ CHANNELS_SRC = os.path.join(HERE, "site", "channels.json")
 
 # 发布到站点的现行权威契约文档；历史契约留在仓库追溯，不上站。
 PUBLISHED_SPECS = (
-    "2026-12-06-license-contract-l2.1.md",
+    "2026-12-30-license-contract-l2.2.md",
     "2026-12-06-release-contract-v2.1.md",
 )
 CATALOGUE_NAME = "catalogue.json"
@@ -414,7 +414,7 @@ pre { font-family:monospace; background:#f4f4f8; border:1px solid #999;
     <div class="block">
       <div class="caption">Contract</div>
       <div class="content"><ul class="menu">
-        <li><a href="contract/2026-12-06-license-contract-l2.1.md">l2.1 &mdash; L1&ndash;L8</a></li>
+        <li><a href="contract/2026-12-30-license-contract-l2.2.md">l2.2 &mdash; L1&ndash;L8</a></li>
         <li><a href="contract/2026-12-06-release-contract-v2.1.md">v2.1 &mdash; R1&ndash;R5</a></li>
       </ul></div>
     </div>
@@ -435,7 +435,7 @@ pre { font-family:monospace; background:#f4f4f8; border:1px solid #999;
     <div class="block">
       <div class="caption"><a name="what" style="color:#fff">What</a></div>
       <div class="content">
-        <p><b>One release = one GitHub Immutable Release = <code>licenses.json</code> (<code>l2.1</code>) + N flat assets.</b>
+        <p><b>One release = one GitHub Immutable Release = <code>licenses.json</code> (<code>l2.2</code>/<code>l2.1</code>) + N flat assets.</b>
            Platform-sealed Sigstore Bundle v0.3 release attestations bind every asset SHA-256
            and the git commit SHA-1; zero detached checksums, signatures, or waivers.<br />
            <b>Zero-byte hosting:</b> metadata, <code>trusted_root.jsonl</code>, and cached
@@ -465,18 +465,18 @@ pre { font-family:monospace; background:#f4f4f8; border:1px solid #999;
       <div class="caption"><a name="docs" style="color:#fff">Contract</a></div>
       <div class="content">
         <p><b>Two documents.</b>
-           <a href="contract/2026-12-06-license-contract-l2.1.md">l2.1</a> defines the
+           <a href="contract/2026-12-30-license-contract-l2.2.md">l2.2</a> defines the
            distribution-agnostic, closed-schema <code>licenses.json</code>
-           (<code>schema: "l2.1"</code>) contract paired with root <code>LICENSE</code>
+           (<code>schema: "l2.2"</code>, backward-compatible with <code>"l2.1"</code>) contract paired with root <code>LICENSE</code>
            (banning custom <code>waivers.json</code>, delegating governance to ORT
            ScanCode-backed <code>license-classifications.yml</code>,
            <code>evaluator.rules.kts</code>, OSADL compatibility, ORT-driven copyleft
-           <code>source</code> pinning, mandatory component <code>localLicense</code>, and
+           <code>source</code> pinning including SHA-1/SHA-256 commits under <code>--profile rolling</code>, mandatory component <code>localLicense</code>, and
            <code>code</code>/<code>data</code>/<code>font</code>/<code>media</code> kinds;
            L1&ndash;L8, zero silent downgrade).
            <a href="contract/2026-12-06-release-contract-v2.1.md">v2.1</a> defines the
            un-chunked GitHub Immutable Release + offline Sigstore Bundle v0.3 release
-           attestation + ORT-gated <code>l2.1</code> contract (R1&ndash;R5, catalogue-cached
+           attestation + ORT-gated <code>l2.2</code>/<code>l2.1</code> contract (R1&ndash;R5, catalogue-cached
            <code>attestation.sigstore.json</code> and append-only <code>trusted_root.jsonl</code>,
            zero detached checksum/signature/waiver files), delegating download acceleration to
            consumer mirrors.</p>

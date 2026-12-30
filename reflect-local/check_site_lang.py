@@ -33,7 +33,7 @@ CIRCLED = re.compile(r"[\u2460-\u24FF\u2776-\u2793]")
 
 AUTHORITY = frozenset({
     "2026-12-06-release-contract-v2.1.md",
-    "2026-12-06-license-contract-l2.1.md",
+    "2026-12-30-license-contract-l2.2.md",
 })
 DEPRECATED_MARK = re.compile(r"(DEPRECATED|SUPERSEDED IN PART)")
 
@@ -44,7 +44,7 @@ EXPECTED_ARTIFACT = frozenset({
     "sources.json",
     "trusted_root.jsonl",
     "LICENSE",
-    "contract/2026-12-06-license-contract-l2.1.md",
+    "contract/2026-12-30-license-contract-l2.2.md",
     "contract/2026-12-06-release-contract-v2.1.md",
 })
 ATTESTATION_ARTIFACT_RE = re.compile(

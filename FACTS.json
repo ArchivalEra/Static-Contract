@@ -1,13 +1,13 @@
 {
  "schema": 2,
- "generated": "2026-12-26T21:00:25+0800",
+ "generated": "2026-12-30T17:26:35+0800",
  "_why": "事实台账：每条 = 一个测出来的值 + 结构化复跑步骤 + 出处。别手改，跑 zreflect/facts.py。",
  "facts": {
   "specs_md": {
-   "value": 12,
+   "value": 13,
    "source": "specs/",
-   "measured_at": "2026-12-26T21:00:23+0800",
-   "first_seen": "2026-12-06",
+   "measured_at": "2026-12-30T17:26:32+0800",
+   "first_seen": "2026-12-30",
    "steps": [
     {
      "argv": [
@@ -20,10 +20,10 @@
    "note": "contract canon + evolution history document count (canon = v4)"
   },
   "tool_check_license_selftest_pass": {
-   "value": 58,
+   "value": 62,
    "source": "tools/check-license-l2.py",
-   "measured_at": "2026-12-26T21:00:23+0800",
-   "first_seen": "2026-12-06",
+   "measured_at": "2026-12-30T17:26:32+0800",
+   "first_seen": "2026-12-30",
    "steps": [
     {
      "argv": [
@@ -36,10 +36,10 @@
    "note": "license contract l2 validator selftest pass count (L1-L8 + OSADL + ORT classifications)"
   },
   "tool_check_release_v2_selftest_pass": {
-   "value": 35,
+   "value": 36,
    "source": "tools/check-release-v2.py",
-   "measured_at": "2026-12-26T21:00:23+0800",
-   "first_seen": "2026-12-26",
+   "measured_at": "2026-12-30T17:26:32+0800",
+   "first_seen": "2026-12-30",
    "steps": [
     {
      "argv": [
@@ -54,7 +54,7 @@
   "tool_check_ort_selftest_pass": {
    "value": 8,
    "source": "tools/check-ort.py",
-   "measured_at": "2026-12-26T21:00:23+0800",
+   "measured_at": "2026-12-30T17:26:33+0800",
    "first_seen": "2026-12-26",
    "steps": [
     {
@@ -70,7 +70,7 @@
   "site_build_selftest_pass": {
    "value": 21,
    "source": "scripts/build-site.py",
-   "measured_at": "2026-12-26T21:00:23+0800",
+   "measured_at": "2026-12-30T17:26:33+0800",
    "first_seen": "2026-12-26",
    "steps": [
     {
@@ -86,7 +86,7 @@
   "sync_catalogue_selftest_pass": {
    "value": 22,
    "source": "scripts/sync-catalogue.py",
-   "measured_at": "2026-12-26T21:00:25+0800",
+   "measured_at": "2026-12-30T17:26:35+0800",
    "first_seen": "2026-12-26",
    "steps": [
     {
@@ -102,7 +102,7 @@
   "verify_channels_selftest_pass": {
    "value": 10,
    "source": "scripts/verify-channels.py",
-   "measured_at": "2026-12-26T21:00:25+0800",
+   "measured_at": "2026-12-30T17:26:35+0800",
    "first_seen": "2026-11-24",
    "steps": [
     {
@@ -118,7 +118,7 @@
   "catalogue_releases": {
    "value": 0,
    "source": "site/catalogue.json",
-   "measured_at": "2026-12-26T21:00:25+0800",
+   "measured_at": "2026-12-30T17:26:35+0800",
    "first_seen": "2026-11-01",
    "steps": [
     {
@@ -134,7 +134,7 @@
   "retractions_count": {
    "value": 8,
    "source": "retractions.json",
-   "measured_at": "2026-12-26T21:00:25+0800",
+   "measured_at": "2026-12-30T17:26:35+0800",
    "first_seen": "2026-11-24",
    "steps": [
     {
@@ -150,7 +150,7 @@
   "core_seal": {
    "value": "117cac104b1d8de4e9f0f2f4e8d82aae2cf68a848b90027daa9ef4945f45df58",
    "source": "seal",
-   "measured_at": "2026-12-26T21:00:25+0800",
+   "measured_at": "2026-12-30T17:26:35+0800",
    "first_seen": "2026-12-26",
    "steps": [
     {

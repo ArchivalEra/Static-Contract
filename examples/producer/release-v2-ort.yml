@@ -1,11 +1,11 @@
-# TEMPLATE — Producer CI Workflow for Contract v2.1 / License l2.1 + ORT
+# TEMPLATE — Producer CI Workflow for Contract v2.1 / License l2.2 (l2.1-compatible) + ORT
 #
 # Full 6-stage pipeline with zero manual human license guesswork and zero waivers:
 #   1. Assemble expanded patched source tree (`third_party/` + `patches/`) and optional
 #      deterministic source archive (`<name>-<version>-src.tar.gz`) in `dist/`
 #   2. Run ORT (`analyze` + `scan` + `evaluate`) with Static-Contract's `.rules.kts`,
 #      `license-classifications.yml`, and repo `.ort.yml` / `resolutions.yml`
-#   3. Adapter emits compliance assets (`licenses.json` schema=l2.1 + LICENSE / notice files)
+#   3. Adapter emits compliance assets (`licenses.json` schema=l2.2 + LICENSE / notice files)
 #   4. 0.1s pure offline Python release gate (`tools/check-release-v2.py --base dist/`)
 #   5. Atomic Draft -> Upload -> Optional SLSA Provenance -> Publish Immutable Release
 #      (Repository MUST already be public before publishing so GitHub signs with public Sigstore)
@@ -55,7 +55,7 @@ jobs:
                 --license-classifications-file /ort-config/license-classifications.yml
             '
 
-      # 3. Adapter: generate licenses.json (schema: "l2.1") from verified ORT output.
+      # 3. Adapter: generate licenses.json (schema: "l2.2") from verified ORT output.
       #    Note: --emit-l2 writes licenses.json only; stage LICENSE and THIRD_PARTY_LICENSES.txt
       #    into dist/ separately before step 4.
       - name: Generate compliance assets from ORT result
@@ -69,7 +69,7 @@ jobs:
             --out dist/licenses.json
 
       # 4. 0.1s pure offline pre-publish gate on staged dist/ (guards manual edits/bypass)
-      - name: Verify staged v2.1 release directory (R1-R4 + l2.1 L1-L8)
+      - name: Verify staged v2.1 release directory (R1-R4 + l2.2/l2.1 L1-L8)
         run: python3 /tmp/contract/tools/check-release-v2.py --base dist/ --tag "${GITHUB_REF_NAME}"
 
       # 5a. Optional (recommended): attach SLSA Build Provenance (https://slsa.dev/provenance/v1)

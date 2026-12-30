@@ -1,6 +1,10 @@
 # License Distribution Contract l2.1 (ORT + OSADL Policy)
 
-> **Status**: **Final Authority** (2026-12-06) for distribution-agnostic compliance manifests (`schema: "l2.1"`), superseding `l2` (`2026-11-29`), `l1.0` (`rights.json`), and retired `l1.1`.
+> ## DEPRECATED — historical archive, superseded by [`2026-12-30-license-contract-l2.2.md`](2026-12-30-license-contract-l2.2.md)
+>
+> Archived on 2026-12-30. `l2.2` is 100% backward-compatible with `l2.1` (`schema: "l2.1"` remains accepted by the validator); new releases should target `l2.2`.
+
+> **Status**: **Historical** (2026-12-06) for distribution-agnostic compliance manifests (`schema: "l2.1"`), superseding `l2` (`2026-11-29`), `l1.0` (`rights.json`), and retired `l1.1`.
 > Profiles:
 >   - **Web / Rolling Profile** (`--profile rolling` / web static deployments): consumes `l2.1` directly (`licenses.json` at site root or `/.well-known/licenses.json`), permits safe subdirectory relative `localLicense` paths (e.g., `licenses/THIRD_PARTY_LICENSES.txt`), and enforces 40-hex commit SHA `source` URLs on copyleft builds.
 >   - **Defined Release Profile (`v2.1`)**: `v2.1 = l2.1 + Flat Layout (R1/R3/R4) + GitHub Immutable Release & Sigstore Attestation (R5) + Catalogue` — see [`2026-12-06-release-contract-v2.1.md`](2026-12-06-release-contract-v2.1.md).

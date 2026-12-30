@@ -6,7 +6,7 @@ ORT runs upstream in CI/source gates (`tools/ort/`, `tools/check-ort.py`); this 
 stays a strict sub-second offline check on the final release `dist/` directory so manual
 tampering or CI bypasses cannot ship.
 No waivers and no silent downgrade:
-  - Requires `licenses.json` with exact `"schema": "l2.1"` passing L1-L8 (SPDX + ORT
+  - Requires `licenses.json` with `"schema": "l2.2"` (or backward-compatible `"l2.1"`) passing L1-L8 (SPDX + ORT
     `license-classifications.yml` + OSADL compatibility matrix, ZERO waivers/resolutions).
   - Forbids `rights.json`, `right.json`, `right-dist.json`, `waivers.json`, `.ort.yml`,
     `resolutions.yml`, `SHA256SUMS*`, detached signature artifacts (`*.sig`, `*.minisig`,
@@ -134,7 +134,7 @@ def _check_tag_alignment(doc, tag, ok):
 
 def _check_licenses(base_dir, files, ok, tag=None):
     if LICENSES_NAME not in files:
-        ok("R2 licenses.json exists", LICENSES_NAME, False, "missing strict l2.1 licenses.json")
+        ok("R2 licenses.json exists", LICENSES_NAME, False, "missing strict l2.2/l2.1 licenses.json")
         return {LICENSES_NAME}
     try:
         with open(os.path.join(base_dir, LICENSES_NAME), encoding="utf-8") as fh:
@@ -143,7 +143,7 @@ def _check_licenses(base_dir, files, ok, tag=None):
         ok("R2 licenses.json valid JSON", str(exc), False)
         return {LICENSES_NAME}
     _, l2_probs = _L2.check(doc, base_dir=base_dir)
-    ok("R2 strict l2.1 L1-L8 compliance", "ok" if not l2_probs else l2_probs[0],
+    ok("R2 strict l2.2/l2.1 L1-L8 compliance", "ok" if not l2_probs else l2_probs[0],
        not l2_probs, "; ".join(l2_probs[:3]))
     _check_tag_alignment(doc, tag, ok)
     return _collect_license_files(doc, ok)
@@ -188,7 +188,7 @@ def _make_valid_release(base, copyleft=True, with_components=True):
     doc = _L2._good_polymath_l2()
     if not copyleft:
         doc = {
-            "schema": "l2.1", "name": "mit-tool", "version": "1.0.0",
+            "schema": "l2.2", "name": "mit-tool", "version": "1.0.0",
             "license": "MIT", "licenseUrl": "https://spdx.org/licenses/MIT.html",
             "localLicense": "LICENSE",
         }
@@ -225,6 +225,17 @@ def _selftest_positive(t):
             t(label, not probs)
         finally:
             shutil.rmtree(tmp, ignore_errors=True)
+    tmp = tempfile.mkdtemp(prefix="v2-l21-compat-")
+    try:
+        _make_valid_release(tmp, copyleft=False, with_components=False)
+        lp = os.path.join(tmp, LICENSES_NAME)
+        doc = json.load(open(lp, encoding="utf-8"))
+        doc["schema"] = "l2.1"
+        _write_file(tmp, LICENSES_NAME, json.dumps(doc))
+        _, probs = check_dir(tmp)
+        t("backward-compatible l2.1 release accepted under v2.1 gate -> pass", not probs)
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
 
 
 def _selftest_r1(t):
@@ -256,11 +267,11 @@ def _selftest_r2_r3(t):
         "license": "MIT", "licenseUrl": "https://spdx.org/licenses/MIT.html",
     })), "reject l1.1 inside v2.1 (no silent downgrade)", "R2")
     _run_case(t, lambda d: _write_file(d, LICENSES_NAME, json.dumps({
-        "schema": "l2.1", "name": "x", "version": "1.0.0",
+        "schema": "l2.2", "name": "x", "version": "1.0.0",
         "license": "MIT", "licenseUrl": "https://spdx.org/licenses/MIT.html",
     })), "omitted localLicense", "R2")
     _run_case(t, lambda d: _write_file(d, LICENSES_NAME, json.dumps({
-        "schema": "l2.1", "name": "x", "version": "1.0.0", "localLicense": "sub/LICENSE",
+        "schema": "l2.2", "name": "x", "version": "1.0.0", "localLicense": "sub/LICENSE",
         "license": "MIT", "licenseUrl": "https://spdx.org/licenses/MIT.html",
     })), "nested localLicense path in flat release", "R2")
     _run_case(t, lambda d: _write_file(d, "THIRD_PARTY_LICENSES.txt", "wrong text\n"),

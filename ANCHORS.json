@@ -4,7 +4,7 @@
   "local_scripts": {
     "reflect-local/check_catalogue.py": "a3eebba74fa1fd37e47c4d5c8b761f4657eb30e33b78fe20d1a7a81ac51b3941",
     "reflect-local/check_site_build.py": "8aeea807f1c617987252ce6dc05f0297035ce20312e7508a71f15f03dfd8ef3b",
-    "reflect-local/check_site_lang.py": "dcbdca877b480086d6d4c8171ea6a511d7b5bc780359c6584c3f1aa8fba371b1",
+    "reflect-local/check_site_lang.py": "c09242de7f8bfa6e1809ae7829a80edebc6fbe48f4ee8291ac809f0cc85d3fd3",
     "reflect-local/hook.py": "2f8253f3d3aab217a858ce2b8d475aeb7efbba501b915f2c27d7b331e85fa2f7",
     "reflect-local/measure_static_contract.py": "1a8b1fd97403bf1d6861fc153392d9080b3970dce8d9fc8f28f1682e67b44aac",
     "reflect-local/principles.json": "97c25eb3f9c8228eb419e83b81cd69b9789b2127f0780c602f704cfafdd2956f"
@@ -48,6 +48,12 @@
       "body_sha256": "1f0f93ba6b4eed05dc54732609e690df4561a82b0e1e638db20a316192de1733",
       "settling": "`python3 tools/check-license-l2.py --selftest && python3 tools/check-release-v2.py --selftest && python3 tools/check-ort.py --selftest && python3 scripts/sync-catalogue.py --selftest && python3 scripts/build-site.py --selftest` -- rc=0 => l2.1/v2.1 升级与 P0-P2 全量加固规范及工具链自证全绿；rc!=0 => 自证未通过",
       "sha256": "1566677342c53ae8167771384ba8e0bef56303edd15bdfe77df5e839ae320764",
+      "status": "ready-for-human"
+    },
+    "questions/10-license-contract-l2.2.md": {
+      "body_sha256": "07a2af367b1cfe50642be1ab8e6cc07ebb26bc222b6f8ede519c83be3cde0518",
+      "settling": "`python3 tools/check-license-l2.py --selftest && python3 tools/check-release-v2.py --selftest && python3 tools/check-ort.py --selftest && python3 scripts/build-site.py --selftest && python3 reflect-local/check_site_lang.py --selftest` -- rc=0 => l2.2 正典、SHA-256 rolling 校验与 l2.1 向后兼容工具链自证全绿；rc!=0 => 自证未通过",
+      "sha256": "33abe0607ddf056a6e2d4ecce7adf1de8f9b9cdf1bbaa82a3160609d4733a267",
       "status": "ready-for-human"
     }
   },

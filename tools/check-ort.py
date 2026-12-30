@@ -42,8 +42,8 @@ def _spdx_noassertion(val, fallback="NOASSERTION"):
 
 def l2_to_spdx22(doc):
     """Convert an `l2` `licenses.json` object into an ORT `SpdxDocumentFile` SPDX-2.2 JSON dict."""
-    if not isinstance(doc, dict) or doc.get("schema") not in ("l2", "l2.1"):
-        raise ValueError("l2_to_spdx22 requires an l2/l2.1 licenses.json object")
+    if not isinstance(doc, dict) or doc.get("schema") not in ("l2", "l2.1", "l2.2"):
+        raise ValueError("l2_to_spdx22 requires an l2/l2.1/l2.2 licenses.json object")
     name = _spdx_noassertion(doc.get("name"), "unknown-package")
     ver = _spdx_noassertion(doc.get("version"), "0.0.0")
     root_id = _spdx_id(f"Package-{name}-{ver}")
@@ -287,11 +287,11 @@ def _ort_pkg_to_component(item, third_party_license="THIRD_PARTY_LICENSES.txt", 
 
 def ort_result_to_l2(ort_doc, license_url=None, local_license="LICENSE",
                      third_party_license="THIRD_PARTY_LICENSES.txt", source_ref=None):
-    """Adapter: convert ORT evaluation output into `l2.1` `licenses.json`."""
+    """Adapter: convert ORT evaluation output into `l2.2` `licenses.json`."""
     if not isinstance(ort_doc, dict):
         raise TypeError("ORT result must be a JSON object")
     if ort_doc.get("evaluator") is None:
-        raise ValueError("cannot emit l2.1 licenses.json without ORT evaluator output")
+        raise ValueError("cannot emit l2.2 licenses.json without ORT evaluator output")
     res = ((ort_doc.get("analyzer") or {}).get("result") or {})
     projects = res.get("projects") or []
     if len(projects) != 1:
@@ -302,7 +302,7 @@ def ort_result_to_l2(ort_doc, license_url=None, local_license="LICENSE",
     version = parts[3] if len(parts) >= 4 else "0.0.0"
     root_lic = _extract_spdx_expr(proj)
     out = {
-        "schema": "l2.1",
+        "schema": "l2.2",
         "name": name,
         "version": version,
         "license": root_lic,
@@ -343,7 +343,7 @@ def selftest():
             failed += 1
 
     good_l2 = {
-        "schema": "l2.1",
+        "schema": "l2.2",
         "name": "polymath-studio",
         "version": "2.4.0",
         "license": "AGPL-3.0-or-later",
@@ -380,8 +380,8 @@ def selftest():
         "evaluator": {"violations": []},
     }
     emitted = ort_result_to_l2(ort_sample, license_url="https://spdx.org/licenses/AGPL-3.0-or-later.html")
-    t("adapter ort_result_to_l2 emits valid schema=l2.1 with components",
-      emitted["schema"] == "l2.1" and emitted["license"] == "AGPL-3.0-or-later"
+    t("adapter ort_result_to_l2 emits valid schema=l2.2 with components",
+      emitted["schema"] == "l2.2" and emitted["license"] == "AGPL-3.0-or-later"
       and emitted["components"]["tiny-json"]["license"] == "MIT"
       and emitted["components"]["tiny-json"]["localLicense"] == "THIRD_PARTY_LICENSES.txt")
 
